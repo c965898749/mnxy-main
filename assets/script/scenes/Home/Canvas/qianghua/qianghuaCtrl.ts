@@ -127,6 +127,8 @@ export class qianghuaCtrl extends Component {
         const config = getConfig()
         this.cahracterQueue = []
         this.cahracterQueue = config.userData.characters
+        // 已锁定卡牌不可被强化：主卡候选过滤掉
+        this.cahracterQueue = this.cahracterQueue.filter(x => x.isSuo != 1)
         this.myMap.forEach((value, key) => {
             this.cahracterQueue = this.cahracterQueue.filter(x => key != x.id)
         })
@@ -142,6 +144,8 @@ export class qianghuaCtrl extends Component {
         const config = getConfig()
         this.cahracterQueue2 = []
         this.cahracterQueue2 = config.userData.characters
+        // 已锁定卡牌不可作为强化材料被吞：材料候选过滤掉
+        this.cahracterQueue2 = this.cahracterQueue2.filter(x => x.isSuo != 1)
         if (this._zhuId) {
             this.cahracterQueue2 = this.cahracterQueue2.filter(x => this._zhuId != x.id)
         }
@@ -631,6 +635,8 @@ export class qianghuaCtrl extends Component {
                     var userInfo = data.data;
                     config.userData.gold = userInfo.gold
                     config.userData.characters = userInfo.characterList
+                    // 升星消耗材料英雄后回填刷新后的装备列表，避免同一会话内 hero 显示残留
+                    if (userInfo.eqCharactersList) config.userData.equipments = userInfo.eqCharactersList
                     localStorage.setItem("UserConfigData", JSON.stringify(config))
 
                     for (var i = 0; i < userInfo.characterList.length; i++) {

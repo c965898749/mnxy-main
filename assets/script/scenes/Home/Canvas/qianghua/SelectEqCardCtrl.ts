@@ -38,6 +38,11 @@ export class SelectEqCardCtrl extends Component {
     private $bound: boolean = false
     private $boundList: { node: Node, handler: (text: string) => void }[] = []
 
+    // paint 世代号：过滤条件快速切换时，只有最新一次 paint 允许写列表，避免并发渲染节点混挂/悬空
+    private $paintSeq: number = 0
+    // 当前使用的卡节点池（paint 拿到后记下，backQianhua 回收时同步使用，不再等 load）
+    private $nodePool: ReturnType<typeof util.resource.getNodePool> = null
+
     start() {
         this.ensureBound()
     }
@@ -185,7 +190,22 @@ export class SelectEqCardCtrl extends Component {
     }
     public backQianhua() {
         AudioMgr.inst.playOneShot("sound/other/click");
+        // 作废未完成的 paint，并把卡节点全部回池再隐藏：
+        // 否则弹层关闭后仍扣住一批池化节点，下次打开只能重新 instantiate，反复开关内存线性增长
+        this.$paintSeq++
+        this.recycleToPool()
         this.node.active = false
+    }
+
+    // 把 ContentNode 下所有卡解绑事件并回池（paint 重绘前与关闭时共用）
+    private recycleToPool() {
+        if (!this.$nodePool) return
+        const childrens = [...this.ContentNode.children]
+        for (let i = 0; i < childrens.length; i++) {
+            const node = childrens[i];
+            node.getChildByName("Button")?.off("click")
+            this.$nodePool.put(node)
+        }
     }
 
     // 外部入口：传入全量列表与点击回调；每次打开复位过滤并接线
@@ -205,21 +225,26 @@ export class SelectEqCardCtrl extends Component {
 
     // 实际渲染列表（原 render 主体）
     async paint(create: EquipmentStateCreate[]) {
+        const seq = ++this.$paintSeq
         const nodePool = util.resource.getNodePool(
             await util.bundle.load("prefab/fankuai2", Prefab)
         )
-        const childrens = [...this.ContentNode.children]
-        for (let i = 0; i < childrens.length; i++) {
-            const node = childrens[i];
-            // console.log(i)
-            node.getChildByName("Button").off("click")
-            nodePool.put(node)
-        }
+        // 等待预制体期间被更新的 paint 顶掉：本轮直接放弃，由新一轮负责回收与渲染
+        if (seq !== this.$paintSeq) return
+        this.$nodePool = nodePool
+        // 旧卡先解绑事件再回池复用
+        this.recycleToPool()
         for (let i = 0; i < create.length; i++) {
             let item = nodePool.get()
             item.getChildByName("Button").active = true
-            item.getChildByName("yxjm_df_txk").children[0].getComponent(Sprite).spriteFrame =
-                await util.bundle.load(`game/texture/frames/emp/${create[i].id.split('_')[0]}/spriteFrame`, SpriteFrame)
+            const spriteFrame = await util.bundle.load(`game/texture/frames/emp/${create[i].id.split('_')[0]}/spriteFrame`, SpriteFrame)
+            // 等图期间已被新一轮 paint 顶掉：该卡不再挂树，解绑后放回池里
+            if (seq !== this.$paintSeq) {
+                item.getChildByName("Button")?.off("click")
+                nodePool.put(item)
+                continue
+            }
+            item.getChildByName("yxjm_df_txk").children[0].getComponent(Sprite).spriteFrame = spriteFrame
             const flyupNode = item.getChildByName("yxjm_df_txk")?.getChildByName("flyup");
             const labelComp = flyupNode?.getComponent(Label);
             // 单独只对这一行做安全判空，不处理节点获取逻辑
@@ -259,6 +284,16 @@ export class SelectEqCardCtrl extends Component {
             // 已穿戴（goIntoNum != 0）时显示 isUse，否则隐藏（与装备头像 isBattle 同一口径）
             const isUseNode = item.getChildByName("isUse")
             if (isUseNode) isUseNode.active = create[i].goIntoNum != 0
+            // 已穿戴时显示 hero 节点：Sprite 展示穿戴英雄头像、Label 展示英雄名；未穿戴则隐藏
+            const heroNode = item.getChildByName("hero")
+            if (heroNode) {
+                heroNode.active = create[i].goIntoNum != 0
+                // 已穿戴时装备的 goIntoNum 存的是穿戴英雄 id（同 HeroCharacterDetailPorperty：x.goIntoNum+""==create.id）；每次渲染都显式赋值，避免 nodePool 复用残留上一张卡的头像/名字
+                const wearHero = heroNode.active ? getConfig().userData.characters.find(c => c.id + "" == create[i].goIntoNum + "") : null
+                heroNode.getChildByName("Sprite").getComponent(Sprite).spriteFrame =
+                    wearHero ? await util.bundle.load(`game/texture/frames/hero/Header/${wearHero.id}/spriteFrame`, SpriteFrame) : null
+                heroNode.getChildByName("Label").getComponent(Label).string = wearHero ? wearHero.name : ""
+            }
             // // 绑定事件
             item.getChildByName("Button").getComponent(Button).transition = 3
             item.getChildByName("Button").getComponent(Button).zoomScale = 0.9

@@ -72,6 +72,11 @@ class UserData extends Resource {
     public gongxun: number = 0
     public myCode: string
 
+    // 当前出战阵容号
+    public currentFormation: number = 1
+    // 已解锁阵容数（上限 8）
+    public formationCount: number = 2
+
 
     // 已经收集到的英雄
     public hasCollectCharacterId: string[] = []
@@ -90,6 +95,8 @@ class UserData extends Resource {
         this.soul = or.soul || 1000
         this.gameImg = or.gameImg
         this.myCode = or.myCode
+        this.currentFormation = or.currentFormation || 1
+        this.formationCount = or.formationCount || 2
         this.winCount = or.winCount
         this.rate = or.rate || 0
         this.bronze = or.bronze || 0
@@ -394,13 +401,14 @@ export class BattleLogStorage {
         if (!res.ok) throw new Error("网络请求失败");
         const data = await res.json();
 
-        // 1. Token过期分支（自行匹配后端返回码）
-        if (data.success === "2") {
+        // 后端 BaseResp.success 是 int，JSON 回来是数字 1；这里必须用宽松比较（与全项目 data.success == '1' 口径一致），
+        // 用 === "1" 会恒不相等，本地没缓存的观看方永远拉不到录像，聊天分享的录像就只有发录像的人能播
+        if (data.success == '2') {
             throw new Error("TOKEN_EXPIRED");
         }
 
         // 2. success=0 代表：Redis7天过期 / 服务端本地文件已删除 → 战斗记录失效
-        if (data.success !== "1") {
+        if (data.success != '1') {
             // 清理本地旧缓存，避免永久存失效数据
             this.removeLocalBattle(fightId);
             throw new Error("BATTLE_RECORD_EXPIRED");
@@ -440,31 +448,95 @@ export class ChatStorage {
     private readonly STORAGE_PREFIX = "chat_cache_";
     // 单频道最大缓存条数，超出删除最早一条
     private readonly MAX_STORE_COUNT = 100;
-    // 当前登录用户ID，外部初始化传入
-    private selfUserId: number = 0;
+    // 升级前不带归属段的旧key，只认这三种形式，新key前缀后先跟服务器名不会撞上
+    private readonly LEGACY_KEY = /^chat_cache_(world|cave_\d+|private_\d+_\d+)$/;
 
 
-    // 外部设置当前玩家ID
-    public setSelfId(uid: number) {
-        this.selfUserId = uid;
+    /**
+     * 当前登录用户ID：和 BattleLogStorage 一样直读 localStorage，不走 getConfig 以免触发它的写入副作用
+     */
+    private currentUid(): string {
+        try {
+            const raw = localStorage.getItem("UserConfigData");
+            // 登录流程里会 setItem("UserConfigData", null)，实际存的是字符串 "null"
+            if (!raw || raw === "null" || raw === "undefined") return "";
+            const uid = JSON.parse(raw)?.userData?.userId;
+            return uid == null ? "" : String(uid);
+        } catch (e) {
+            return "";
+        }
+    }
+
+
+    /**
+     * 缓存归属段：服务器 + 登录用户
+     * 两套后端实例各自一份 Redis，但本地缓存是同一台设备共用的；各服 userId 还会重号，
+     * key 不带这两个维度就会把 A 服的世界聊天、另一个服同 id 好友的私聊串到当前会话里显示
+     */
+    private ownerTag(): string {
+        let server = "";
+        try {
+            const raw = localStorage.getItem("UserConfigData");
+            if (raw && raw !== "null" && raw !== "undefined") {
+                const cfg = JSON.parse(raw);
+                // 只取 host+port，非字母数字一律换成下划线，避免 key 里出现 : / 这类字符
+                const url: string = cfg?.ServerUrl?.url || "";
+                server = url.replace(/^https?:\/\//, "").replace(/[^0-9A-Za-z]+/g, "_");
+            }
+        } catch (e) {
+            // 解析失败就按无归属处理，退回降级key也比抛错打断聊天好
+        }
+        const uid = this.currentUid();
+        return server + (uid ? "_" + uid : "");
     }
 
 
     // 根据频道生成唯一localStorage key（世界独立key，数组存储多条）
     private getStorageKey(channelType: ChannelType, targetId: number): string {
+        // 归属段为空时这里会拼出 chat_cache__world（双下划线），与旧key不会重合
+        const owner = this.ownerTag();
         switch (channelType) {
             case ChannelType.WORLD:
-                // 世界频道：chat_cache_world，内部存完整消息数组，多条
-                return this.STORAGE_PREFIX + "world";
+                // 世界频道：每个服每个号一份，内部存完整消息数组，多条
+                return this.STORAGE_PREFIX + owner + "_world";
             case ChannelType.CAVE:
-                return this.STORAGE_PREFIX + "cave_" + targetId;
+                return this.STORAGE_PREFIX + owner + "_cave_" + targetId;
             case ChannelType.PRIVATE:
-                const min = Math.min(this.selfUserId, targetId);
-                const max = Math.max(this.selfUserId, targetId);
-                return this.STORAGE_PREFIX + "private_" + min + "_" + max;
+                // targetId 统一按“对方”传，下面这个 min/max 与后端 buildChannelKey(3,…) 同口径
+                const self = Number(this.currentUid()) || 0;
+                const other = Number(targetId) || 0;
+                const min = Math.min(self, other);
+                const max = Math.max(self, other);
+                return this.STORAGE_PREFIX + owner + "_private_" + min + "_" + max;
             default:
                 throw new Error("未知聊天频道类型");
         }
+    }
+
+
+    /**
+     * 从一条消息里取出“对方”ID
+     * 私聊消息的 targetId 是发送者填的收件人：我发出去的 = 对方ID，收到的 = 我自己的ID，
+     * 直接拿 msg.targetId 算会话key会把收到的消息存进 private_我_我，所以这里按发送者是不是我来翻成对方ID
+     */
+    private otherIdOf(msg: ChatMsg): number {
+        if (msg.channelType != ChannelType.PRIVATE) return msg.targetId
+        const self = Number(this.currentUid()) || 0
+        return msg.senderId == self ? msg.targetId : msg.senderId
+    }
+
+
+    /**
+     * 清掉升级前不带归属段的旧缓存（ChatCrtl 首次初始化时调一次）
+     * 旧数据混着两个服的消息，不清掉会继续被本地兜底渲染出来
+     */
+    public clearLegacy() {
+        const removeKeys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && this.LEGACY_KEY.test(k)) removeKeys.push(k);
+        }
+        removeKeys.forEach(k => localStorage.removeItem(k));
     }
 
 
@@ -506,7 +578,7 @@ export class ChatStorage {
 
     /** 新增单条消息，插入数组头部，自动控100条上限（所有频道通用） */
     public saveChatItem(msg: ChatMsg) {
-        let list = this.getAllLocalList(msg.channelType, msg.targetId);
+        let list = this.getAllLocalList(msg.channelType, this.otherIdOf(msg));
         // msgId去重，避免重复消息
         list = list.filter(item => item.msgId !== msg.msgId);
         // 新消息放最前面
@@ -515,13 +587,13 @@ export class ChatStorage {
         while (list.length > this.MAX_STORE_COUNT) {
             list.pop();
         }
-        this.saveToLocal(msg.channelType, msg.targetId, list);
+        this.saveToLocal(msg.channelType, this.otherIdOf(msg), list);
     }
 
 
     /** 新增单条消息，插入数组尾部，自动控100条上限（所有频道通用） */
     public saveChatItem2(msg: ChatMsg) {
-        let list = this.getAllLocalList(msg.channelType, msg.targetId);
+        let list = this.getAllLocalList(msg.channelType, this.otherIdOf(msg));
         // msgId去重，避免重复消息
         list = list.filter(item => item.msgId !== msg.msgId);
         // 新消息追加到数组最后面
@@ -530,7 +602,7 @@ export class ChatStorage {
         while (list.length > this.MAX_STORE_COUNT) {
             list.shift();
         }
-        this.saveToLocal(msg.channelType, msg.targetId, list);
+        this.saveToLocal(msg.channelType, this.otherIdOf(msg), list);
     }
 
 
@@ -541,7 +613,7 @@ export class ChatStorage {
     }
 
 
-    /** 清空单个频道本地全部数组缓存 */
+    /** 清空单个频道本地全部数组缓存（私聊传对方ID） */
     public clearSingleChannel(channelType: ChannelType, targetId: number) {
         const key = this.getStorageKey(channelType, targetId);
         localStorage.removeItem(key);

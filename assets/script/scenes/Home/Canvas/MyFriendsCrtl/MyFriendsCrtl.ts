@@ -1,10 +1,10 @@
-import { _decorator, Component, EditBox, find, instantiate, Label, Node, Prefab, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Component, EventTouch, EditBox, find, instantiate, Label, Node, Prefab, Sprite, SpriteFrame } from 'cc';
 import { battleCache, BattleLogItem, getConfig, getToken } from 'db://assets/script/common/config/config';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
 import { FightMap } from '../../../Fight/Canvas/FightMap';
 import { HomeCanvas } from '../../HomeCanvas';
-import { DzDetailCtrl } from 'db://assets/script/prefab/DzDetailCtrl';
+import { MenuCtrl } from 'db://assets/script/prefab/MenuCtrl';
 const { ccclass, property } = _decorator;
 
 @ccclass('MyFriendsCrtl')
@@ -54,6 +54,9 @@ export class MyFriendsCrtl extends Component {
                 //console.log(data); // 处理响应数据
                 if (data.success == '1') {
                     let userlist = data.data["friends"]
+                    // SpriteSplash/lian/Label 里的“好友(0)”是场景写死的，跟着本次列表实际条数刷新
+                    const lianLabel = this.node.getChildByName("SpriteSplash")?.getChildByName("lian")?.getChildByName("Label")
+                    if (lianLabel) lianLabel.getComponent(Label).string = `好友(${userlist?.length ?? 0})`
                     const nodePool = util.resource.getNodePool(
                         await util.bundle.load("prefab/ff", Prefab)
                     )
@@ -74,11 +77,19 @@ export class MyFriendsCrtl extends Component {
                         item.getChildByName("ranking").getChildByName("num").getComponent(Label).string = i + 1 + ""
                         item.getChildByName("yxjm_df_txk").getChildByName("header").getComponent(Sprite).spriteFrame =
                             await util.bundle.load(userlist[i].gameImg, SpriteFrame)
-                        // 点头像看对方战队；ff 节点池跨面板复用，先 off 再 on
+                        // 点头像弹操作菜单（聊天/查看/邀请/断交），看战队收进菜单里了；
+                        // ff 节点池跨面板复用，先 off 再 on
                         const headerNode = item.getChildByName("yxjm_df_txk")
                         headerNode.off(Node.EventType.TOUCH_END)
-                        headerNode.on(Node.EventType.TOUCH_END, () => {
-                            DzDetailCtrl.open(userlist[i].userId)
+                        headerNode.on(Node.EventType.TOUCH_END, (event: EventTouch) => {
+                            AudioMgr.inst.playOneShot("sound/other/click");
+                            MenuCtrl.open(
+                                { userId: userlist[i].userId, nickname: userlist[i].nickname },
+                                this.node.parent,
+                                event.getUILocation(),
+                                // 断交成功后重拉列表，顶部好友数也跟着刷新
+                                { onDelFriend: () => this.refresh() }
+                            )
                         })
                         item.getChildByName("tiaozhan").on("click", () => { this.clickTiaozhanFun(userlist[i].userId) })
                         if (userlist[i].fbId == null || userlist[i].fbId == "") {
@@ -146,55 +157,8 @@ export class MyFriendsCrtl extends Component {
     }
     public async clickTiaozhanFun(userId) {
         AudioMgr.inst.playOneShot("sound/other/click");
-        // director.addPersistRootNode(this.node);
-        const config = getConfig()
-        const token = getToken()
-        const postData = {
-            token: token,
-            id: userId,
-            userId: config.userData.userId
-        };
-        const options = {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(postData),
-        };
-        fetch(config.ServerUrl.url + "battle3", options)
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return response.json(); // 解析 JSON 响应
-            })
-            .then(async data => {
-                //console.log(data); // 处理响应数据
-                if (data.success == '1') {
-                    // 3. 存入本地缓存
-                    const saveItem: BattleLogItem = {
-                        battleId: data.data.id,
-                        saveTime: Date.now(),
-                        battleData: data.data.json
-                    };
-                    battleCache.saveBattleItem(saveItem);
-                    this.refresh()
-                    const holAnimationPrefab = await util.bundle.load("prefab/FightMap", Prefab)
-                    const holAnimationNode = instantiate(holAnimationPrefab)
-                    this.node.parent.addChild(holAnimationNode)
-                    await holAnimationNode
-                        .getComponent(FightMap)
-                        .render(data.data.id, null, null)
-                    find('Canvas').getComponent(HomeCanvas).audioSource.pause()
-                    this.node.parent.getChildByName("FightMap").active = true
-                } else {
-                    const close = util.message.confirm({ message: data.errorMsg || "服务器异常" })
-                }
-
-            })
-            .catch(error => {
-                console.error('There was a problem with the fetch operation:', error);
-            }
-            );
-
+        // battle3 开战和 FightMap 动画收进 MenuCtrl.spar，和名字菜单的“切磋”同一条路；成功后照旧重拉列表
+        MenuCtrl.spar(userId, () => this.refresh())
     }
     isNumberStr(str) {
         // 先过滤空字符串/纯空格

@@ -1,4 +1,4 @@
-import { _decorator, Component, Label, Node, ProgressBar, Sprite, SpriteFrame, tween, Tween, Animation, Prefab, Button, instantiate, Vec3, ScrollView } from 'cc';
+import { _decorator, Component, Label, Node, ProgressBar, Sprite, SpriteFrame, tween, Tween, Animation, Prefab, Button, instantiate, Vec3, ScrollView, UITransform } from 'cc';
 import { getConfig, getToken } from 'db://assets/script/common/config/config';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
@@ -139,14 +139,32 @@ export class DailyView extends Component {
                             let content = dailyViewList[i].contents[index]
                             let rewardItem = await util.bundle.load("prefab/rewardItem", Prefab)
                             let reward = instantiate(rewardItem)
-                            reward.getChildByName("icon_22").getComponent(Sprite).spriteFrame =
-                                await util.bundle.load(content.icon, SpriteFrame)
-                            if (index == 0) {
-                                reward.getChildByName("title").active = true
+                            // 随机4星英雄卡：itemType==4 且名称含"随机"（区别于崆峒印碎片等具名 itemId!=0 的卡碎片）
+                            const isRandomStar4 = content.itemType == 4 && content.itemName && content.itemName.indexOf("随机") >= 0
+                            if (isRandomStar4) {
+                                // 预览阶段未揭晓具体英雄，用4星金卡框做样式头像，领取时才真正抽卡
+                                reward.getChildByName("icon_22").getComponent(Sprite).spriteFrame =
+                                    await util.bundle.load(content.icon, SpriteFrame)
+                                // 把角标 title 复用为名称牌，放大并移到图标下方显示"随机4星英雄卡"
+                                const titleNode = reward.getChildByName("title")
+                                titleNode.active = true
+                                titleNode.setPosition(0, -45, 0)
+                                const titleUt = titleNode.getComponent(UITransform)
+                                if (titleUt) titleUt.setContentSize(100, 40)
+                                const titleLabel = titleNode.getComponent(Label)
+                                titleLabel.fontSize = 16
+                                titleLabel.string = content.itemName
+                                reward.getChildByName("Label").getComponent(Label).string = content.itemQuantity + ""
                             } else {
-                                reward.getChildByName("title").active = false
+                                reward.getChildByName("icon_22").getComponent(Sprite).spriteFrame =
+                                    await util.bundle.load(content.icon, SpriteFrame)
+                                if (index == 0) {
+                                    reward.getChildByName("title").active = true
+                                } else {
+                                    reward.getChildByName("title").active = false
+                                }
+                                reward.getChildByName("Label").getComponent(Label).string = content.itemQuantity + ""
                             }
-                            reward.getChildByName("Label").getComponent(Label).string = content.itemQuantity + ""
                             layout.addChild(reward)
                         }
                         let btn = item.getChildByName("anjian2")

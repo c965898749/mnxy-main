@@ -1,4 +1,4 @@
-import { _decorator, Component, find, instantiate, Node, Prefab, RichText, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Component, find, instantiate, Label, Node, Prefab, RichText, Sprite, SpriteFrame } from 'cc';
 import { battleCache, getConfig, getToken } from 'db://assets/script/common/config/config';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
@@ -6,6 +6,7 @@ import { FightMap } from '../../../Fight/Canvas/FightMap';
 import { HomeCanvas } from '../../HomeCanvas';
 import { DzDetailCtrl } from 'db://assets/script/prefab/DzDetailCtrl';
 import { Rewards } from '../../rewards/Rewards';
+import { MessageBadge } from './MessageBadge';
 const { ccclass, property } = _decorator;
 
 @ccclass('MessageCrtl')
@@ -34,6 +35,8 @@ export class MessageCrtl extends Component {
 
     }
     refresh() {
+        // 三个页签的角标数量与当前列表同步刷新（领取/同意后也会走这里）
+        this.refreshNums()
         const config = getConfig()
         const token = getToken()
         const postData = {
@@ -361,6 +364,21 @@ export class MessageCrtl extends Component {
             }
             );
 
+    }
+    /** 拉取三类消息数量，填到 SpriteSplash 下三个 lian 的 num 角标上，并同步主界面消息入口角标 */
+    async refreshNums() {
+        // MessageBadge.refresh 内部会顺便刷新一级入口的红点数字角标
+        const counts = await MessageBadge.refresh()
+        this.setNumLabel(this.zhan, counts[0])
+        this.setNumLabel(this.find, counts[1])
+        this.setNumLabel(this.rew, counts[2])
+    }
+    // 场景里角标节点叫 Label-001，预留 num 命名兼容
+    private setNumLabel(lian: Node, count: number) {
+        const num = lian?.getChildByName("num") || lian?.getChildByName("Label-001")
+        if (!num) return
+        num.active = count > 0
+        num.getComponent(Label).string = count > 99 ? "99+" : `${count}`
     }
     update(deltaTime: number) {
 

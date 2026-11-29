@@ -7,6 +7,7 @@ import { MapRankingCrtl } from '../MapRankingCrtl/MapRankingCrtl';
 import { TrialTowerCrtl } from '../TrialTowerCrtl/TrialTowerCrtl';
 import { FightMap } from '../../../Fight/Canvas/FightMap';
 import { HomeCanvas } from '../../HomeCanvas';
+import { questionCrtl } from '../questionCrtl/questionCrtl';
 const { ccclass, property } = _decorator;
 
 @ccclass('MapCrtl')
@@ -451,6 +452,34 @@ export class MapCrtl extends Component {
     openKuan() {
         AudioMgr.inst.playOneShot("sound/other/click");
         this.node.parent.getChildByName("KuanCrtl").active = true
+    }
+
+    // 帮助/玩法介绍：地图体系（三塔/洗炼秘境/副本掉落/榜单奖励）
+    async questioy() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        var message = `<size=28><color=#FFD700>地图玩法说明</color></size><br/><br/>`
+        message += `<size=24><color=#FFFFFF>一、三座试炼塔</color><br/>`
+        message += `<color=#E0E0E0>青铜塔：通关主线第4章后开启；白银塔：通关第5章开启；黄金塔：通关第6章开启。<br/>`
+        message += `每塔100层逐层挑战，胜利升一层；通关全部100层后塔会通关，每日重置后可重新试炼（并计入日常）。<br/>`
+        message += `层奖励：金币必得，材料按层级配置必得；灵石与对应铸魂石各20%几率掉落（青铜塔掉下级铸魂石、白银塔掉中级、黄金塔掉高级）；支持勾选自动连续爬塔。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>二、洗炼秘境</color><br/>`
+        message += `<color=#E0E0E0>按BOSS分条、每条分初级/精英/神话三档难度，每次进入消耗2点体力；难度越高奖励越好，可掉落灵石、金币、魂魄、护法/装备、材料；每个难度通关后即为完成，不可重复刷。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>三、主线副本与掉落</color><br/>`
+        message += `<color=#E0E0E0>共11大地图（踏上旅途→大荒神文），每张图6劫、每劫10关，逐关推进；<br/>`
+        message += `资源掉落：每关胜利必得经验与金币，有几率获得灵石及矿石材料，劫主关卡奖励更丰厚；<br/>`
+        message += `英雄掉落：每劫第5小关固定掉落该劫指定英雄1名（关卡界面直接展示头像）；<br/>`
+        message += `魂魄掉落：每劫第10小关（劫主）固定掉落魂魄100个。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>四、世界BOSS</color><br/>`
+        message += `<color=#E0E0E0>每日按排班时间窗口开启，窗口内每次挑战消耗体力、60秒冷却，当日击杀后重置前不可再战；伤害计入当日全服合并伤害榜。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>五、榜单奖励</color><br/>`
+        message += `<color=#E0E0E0>探险榜/青铜塔榜/白银塔榜/黄金塔榜：每周日22:00按最高进度结算前100名，发放灵石/刷新符及对应矿石（兑换码礼包）；黄金塔榜四个名次档另附随机宝石（第1名5级/前10 4级/前20 3级/前100 1级）；<br/>`
+        message += `世界BOSS讨伐榜：每日23:05按当日伤害结算，名次奖+伤害达标奖叠加发放（魂/功勋/钻石/金币）。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>六、矿场</color><br/>`
+        message += `<color=#E0E0E0>入口就在地图面板：灵脉矿场自动产银、可升级至Lv.30，具体规则见矿场面板的帮助说明。</color>`
+        const q = this.node.parent.getChildByName("questionCrtl")
+        if (q) {
+            q.getComponent(questionCrtl).read(message)
+        }
     }
 }
 

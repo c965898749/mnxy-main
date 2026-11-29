@@ -190,7 +190,8 @@ export class eqQianghuaCtrl extends Component {
 
         const config = getConfig()
         this.cahracterQueue2 = []
-        this.cahracterQueue2 = config.userData.equipments
+        // 从卡被强化吞噬，带宝石会使镶嵌记录变孤儿（与后端拦截同口径）：过滤掉携带宝石的装备；穿戴中的装备不能当强化材料（goIntoNum!=0，与分解同口径）
+        this.cahracterQueue2 = config.userData.equipments.filter(e => (!e.gemList || e.gemList.length == 0) && e.goIntoNum == 0)
         if (this._zhuId) {
             this.cahracterQueue2 = this.cahracterQueue2.filter(x => this._zhuId != x.uuid+"")
         }

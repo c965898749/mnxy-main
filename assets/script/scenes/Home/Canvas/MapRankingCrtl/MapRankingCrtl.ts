@@ -19,6 +19,8 @@ export class MapRankingCrtl extends Component {
     tanglangRanking = [];
     // 本服服务器名（后端按 worldboss.server-name 下发，世界BOSS榜已是全服合并榜，靠它区分哪行是本服人）
     worldBossServer: string = "";
+    // BOSS库查询降级标志：true=后端拉榜失败（连接超时/锁表/异常），此时空榜不代表“今天没人打”，需显式提示加载失败
+    worldBossRankingError: boolean = false;
     @property(Node)
     buttonNode: Node
     start() {
@@ -57,6 +59,7 @@ export class MapRankingCrtl extends Component {
         this.baiyingRanking = map["baiyingRanking"];
         this.huangjinRanking = map["huangjinRanking"];
         this.worldBossServer = map["worldBossServer"] || "";
+        this.worldBossRankingError = !!map["worldBossRankingError"];
         // 默认展示第一个按钮：世界BOSS
         this.selectType(null, "1")
     }
@@ -82,6 +85,15 @@ export class MapRankingCrtl extends Component {
         }
         if (customEventData == "1") {
             // ===== 世界BOSS伤害排行（全服合并）=====
+            // BOSS库查询降级（连接超时/锁表/异常）：后端下发 worldBossRankingError=true，
+            // 这里不能把空榜当成“今天没人打”，明确提示加载失败，避免误导
+            if (this.worldBossRankingError) {
+                this.ff3.getChildByName("Label").getComponent(Label).string = "lv " + config.userData.lv
+                this.ff3.getChildByName("name").getComponent(Label).string = config.userData.nickname
+                this.ff3.getChildByName("jingdu").getComponent(Label).string = "世界BOSS榜暂时加载失败，请稍后刷新"
+                this.ff3.getChildByName("ranking").getChildByName("num").getComponent(Label).string = "—"
+                return
+            }
             const userlist = this.worldBossRanking || [];
             // 找“我那一行”必须同时对上服务器：合并榜里会有别服玩家，各服 userId 会重号，
             // 只比 id 会把另一个服的同名次玩家当成我，把她的伤害与名次整行递到我头上
@@ -208,14 +220,22 @@ export class MapRankingCrtl extends Component {
         var message = `<size=28><color=#FFD700>排行榜奖励说明</color></size><br/>`
         message += `<color=#FFA500><size=20>▶ 世界BOSS讨伐榜</size></color><br/>`
         message += `<color=#FFFFFF><size=17>按全服当日累计伤害合并排名（两个服务器同一张榜，名次为全服名次），每天23:05（BOSS结束后）自动结算，以兑换码礼包发放（有效期1个月，点击头像→兑换）：</size></color><br/>`
-        message += `<color=#FFFF00><size=17>全服第1名：魂*4 + 功勋2000 + 钻石1000 + 金币500万</size></color><br/>`
-        message += `<color=#FFFF00><size=17>全服第2-10名：魂*2 + 功勋1000 + 钻石500 + 金币250万</size></color><br/>`
-        message += `<color=#FFFF00><size=17>全服第11-100名：魂*1 + 功勋500 + 钻石250 + 金币125万</size></color><br/>`
+        message += `<color=#FFFF00><size=17>全服第1名：魂*4 + 功勋4000 + 钻石2000 + 金币1000万</size></color><br/>`
+        message += `<color=#FFFF00><size=17>全服第2-3名：魂*3 + 功勋3000 + 钻石1500 + 金币800万</size></color><br/>`
+        message += `<color=#FFFF00><size=17>全服第4-10名：魂*2 + 功勋2000 + 钻石1000 + 金币500万</size></color><br/>`
+        message += `<color=#FFFF00><size=17>全服第11-20名：魂*1 + 功勋1500 + 钻石750 + 金币400万</size></color><br/>`
+        message += `<color=#FFFF00><size=17>全服第21-100名：魂*1 + 功勋1000 + 钻石500 + 金币250万</size></color><br/>`
         message += `<color=#FFFFFF><size=17>伤害达标奖励（在排名奖励之外<b>额外叠加</b>，达成哪档发哪档，可多档同拿）：</size></color><br/>`
-        message += `<color=#FFFFFF><size=17>榜上任何一位玩家（含另一个服务器的）头像都可直接点击查看他的上阵战队：</size></color><br/>`
         message += `<color=#00E5FF><size=17>伤害达200万：额外 +功勋5000</size></color><br/>`
         message += `<color=#00E5FF><size=17>伤害达1000万：额外 +魂*1 + 功勋10000</size></color><br/>`
-        message += `<color=#00E5FF><size=17>全服前10名且伤害达8888万：额外 +魂*10 + 功勋20000 + 钻石2000 + 金币2000万</size></color><br/>`
+        message += `<color=#00E5FF><size=17>伤害达8888万：额外 +魂*10 + 功勋20000 + 钻石2000 + 金币2000万</size></color><br/>`
+        message += `<color=#FFFFFF><size=17>18888万以上不再叠加魂魄与金币（逐档累加后量过大），改为固定功勋20000+钻石2000，并按档位递增一颗随机宝石：</size></color><br/>`
+        message += `<color=#00E5FF><size=17>伤害达18888万：额外 +功勋20000 + 钻石2000 + 随机宝石（3级）</size></color><br/>`
+        message += `<color=#00E5FF><size=17>伤害达28888万：额外 +功勋20000 + 钻石2000 + 随机宝石（4级）</size></color><br/>`
+        message += `<color=#00E5FF><size=17>伤害达38888万：额外 +功勋20000 + 钻石2000 + 随机宝石（5级）</size></color><br/>`
+        message += `<color=#00E5FF><size=17>伤害达58888万：额外 +功勋20000 + 钻石2000 + 随机宝石（7级）</size></color><br/>`
+        message += `<color=#FF69B4><size=17>伤害达88888万（最终奖）：额外 +功勋20000 + 钻石2000 + 随机宝石（9级）</size></color><br/>`
+        message += `<color=#FFFFFF><size=17>榜上任何一位玩家（含另一个服务器的）头像都可直接点击查看他的上阵战队：</size></color><br/>`
         message += `<color=#FFA500><size=20>▶ 探险榜（章节进度）</size></color><br/>`
         message += `<color=#FFFFFF><size=17>每周日晚22:00结算发放（兑换码礼包）：</size></color><br/>`
         message += `<color=#FFFF00><size=17>第1名：灵石5000 + 刷新符*15</size></color><br/>`
@@ -228,8 +248,23 @@ export class MapRankingCrtl extends Component {
         message += `<color=#FFFFFF><size=17>每周日晚22:00结算发放（兑换码礼包）：</size></color><br/>`
         message += `<color=#FFFF00><size=17>第1名：玄铁矿*2000　第2-10名：玄铁矿*1000　第11-100名：玄铁矿*500</size></color><br/>`
         message += `<color=#FFA500><size=20>▶ 黄金塔榜</size></color><br/>`
-        message += `<color=#FFFFFF><size=17>每周日晚22:00结算发放（兑换码礼包）：</size></color><br/>`
-        message += `<color=#FFFF00><size=17>第1名：紫金矿*2000　第2-10名：紫金矿*1000　第11-100名：紫金矿*500</size></color><br/>`
+        message += `<color=#FFFFFF><size=17>每周日晚22:00结算发放（兑换码礼包），每档另附随机宝石*1（六类经典宝石等概率随机）：</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第1名：紫金矿*2000 + 随机宝石（5级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第2-10名：紫金矿*1000 + 随机宝石（4级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第11-20名：紫金矿*800 + 随机宝石（3级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第21-100名：紫金矿*500 + 随机宝石（1级）</size></color><br/>`
+        message += `<color=#FFA500><size=20>▶ 竞技场榜</size></color><br/>`
+        message += `<color=#FFFFFF><size=17>每周日22:00按竞技场周排名结算（兑换码礼包），每档另附随机宝石*1（六类经典宝石等概率随机）：</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第1名：灵石5000 + 刷新符*15 + 随机宝石（5级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第2-10名：灵石2000 + 刷新符*10 + 随机宝石（4级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第11-20名：灵石1000 + 刷新符*8 + 随机宝石（3级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第21-100名：灵石500 + 刷新符*5 + 随机宝石（1级）</size></color><br/>`
+        message += `<color=#FFA500><size=20>▶ 擂台赛榜（初级/中级/大师三档）</size></color><br/>`
+        message += `<color=#FFFFFF><size=17>每周日22:00分档结算（兑换码礼包），三档规则相同，每档另附随机宝石*1：</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第1名：灵石5000 + 魂力宝珠*5 + 随机宝石（7级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第2-10名：灵石1000 + 魂力宝珠*1 + 随机宝石（6级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第11-20名：灵石500 + 随机宝石（4级）</size></color><br/>`
+        message += `<color=#FFFF00><size=17>第21-100名：灵石500</size></color><br/>`
         await this.node.parent.getChildByName("questionCrtl")
             .getComponent(questionCrtl)
             .read(message)

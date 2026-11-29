@@ -85,13 +85,19 @@ export class HolCharacterAvatar extends Component {
             new Color(20, 20, 30, 200)
         ];
         const meta = CharacterEnum[create.id]
+        // 兼容卡表里客户端未注册角色类的卡（老 id / 合成素材卡）：meta 为 undefined 时不能再直接取
+        // meta.CharacterCamp / meta.AvatarPath / meta.name，否则整张卡渲染报异常会打断英雄背包渲染（表现为闪退、后面的卡全部不显示），
+        // 这里回退到后端下发的 camp / name 与标准头像路径，保证这张卡照样能画出来。
+        const campName = meta ? meta.CharacterCamp : create.camp
+        const avatarPath = meta ? meta.AvatarPath : `game/texture/frames/hero/${create.id}/spriteFrame`
+        const cardName = meta ? meta.name : create.name
         // 并行预取本卡全部贴图（一次 IO 取代多处串行 await），后续填充顺序与原逻辑一致
         const pingzhiPath = create.star >= 3 ? `image/ui/pingzhi_0${create.star}/spriteFrame` : null
         const qualityPath = create.star < 4 ? `image/ui/card1/spriteFrame` : `image/ui/card2/spriteFrame`
         const bottomPath = create.star < 4 ? `image/ui/quality_01/spriteFrame` : `image/ui/quality_05/spriteFrame`
-        const campPath = `image/camp_icon/${meta.CharacterCamp}/spriteFrame`
-        const frames = await loadSpriteFramesParallel([meta.AvatarPath, pingzhiPath, qualityPath, bottomPath, campPath])
-        this.AvatarNode.getComponent(Sprite).spriteFrame = frames.get(meta.AvatarPath) || null
+        const campPath = `image/camp_icon/${campName}/spriteFrame`
+        const frames = await loadSpriteFramesParallel([avatarPath, pingzhiPath, qualityPath, bottomPath, campPath])
+        this.AvatarNode.getComponent(Sprite).spriteFrame = frames.get(avatarPath) || null
         let material = this.AvatarNode.getComponent(Sprite).getMaterialInstance(0);
         if (create.flyup == 0) {
             material.setProperty('enable', 0);
@@ -131,7 +137,7 @@ export class HolCharacterAvatar extends Component {
         this.Bottom.getComponent(Sprite).spriteFrame = frames.get(bottomPath) || null
         this.CampNode.getComponent(Sprite).spriteFrame = frames.get(campPath) || null
         this.LvNode.getComponent(Label).string = 'Lv: ' + create.lv
-        this.Name.getComponent(Label).string = meta.name
+        this.Name.getComponent(Label).string = cardName
         // 渲染星级
         this.Star.children.forEach(n => { n.active = false; if (n.children.length > 0) n.children[0].active = false; })
 

@@ -162,6 +162,8 @@ export class synthesisCtrl extends Component {
                     var map = data.data;
                     let dto = map['dto'];
                     let user = map['user'];
+                    // 合成召唤消耗材料英雄后回填刷新后的装备列表，避免同一会话内 hero 显示残留
+                    if (user.eqCharactersList) config.userData.equipments = user.eqCharactersList
                     this.onceCard.active = true;
                     if (this.onceCard.children.length > 0) {
                         let comp = this.onceCard.getChildByName("RecuitCardItem").getComponent(RecuitCardItem);
@@ -248,6 +250,8 @@ export class synthesisCtrl extends Component {
                     var map = data.data;
                     let dto = map['dto'];
                     let user = map['user'];
+                    // 合成消耗材料英雄后回填刷新后的装备列表，避免同一会话内 hero 显示残留
+                    if (user.eqCharactersList) config.userData.equipments = user.eqCharactersList
                     this.onceCard.active = true;
                     // AudioMgr.inst.playOneShot("sound/other/click");
                     if (this.onceCard.children.length > 0) {

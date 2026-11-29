@@ -1,8 +1,9 @@
-import { _decorator, Color, Component, Label, Node, Prefab, RichText, Sprite, SpriteFrame, Toggle } from 'cc';
+import { _decorator, Button, Color, Component, Label, Node, Prefab, RichText, Sprite, SpriteFrame, Toggle } from 'cc';
 import { EqFengjieCtrl } from '../EqFengjieCtrl/EqFengjieCtrl';
 import { EquipmentStateCreate, xilianInfo } from 'db://assets/script/game/fight/equipment/EquipmentState';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
+import { getConfig } from 'db://assets/script/common/config/config';
 import { AttrLevelCtrl } from '../qianghua/AttrLevelCtrl';
 import { menuView } from 'db://assets/script/common/common/menuView';
 const { ccclass, property } = _decorator;
@@ -31,8 +32,6 @@ export class eqSelectCardCtrl3 extends Component {
     private $type: number = null
     private $profession: string = null
     private $attr: string = null
-    // 顶部按钮（全部/普通/稀有/传说）的星级区间过滤
-    private $starRange: ((star: number) => boolean) = null
 
     // 下拉接线状态
     private $bound: boolean = false
@@ -50,6 +49,16 @@ export class eqSelectCardCtrl3 extends Component {
         this.bindMenu("menuView2", eqSelectCardCtrl3.TYPE_OPTIONS, (t) => this.onType(t))
         this.bindMenu("menuView3", eqSelectCardCtrl3.PROFESSION_OPTIONS, (t) => this.onProfession(t))
         this.bindMenu("menuView4", eqSelectCardCtrl3.ATTR_OPTIONS, (t) => this.onAttr(t))
+        // 过滤只保留下拉（menuView）：隐藏场景上仍绑定旧区间过滤 handler 的顶部按钮，避免点击报找不到方法
+        this.hideLegacyStarButtons()
+    }
+
+    private hideLegacyStarButtons() {
+        const legacy = ["showAll", "filterAll", "filterBelow3Star", "filter3HalfStar", "filter4Star", "filter4HalfStar"]
+        for (const child of this.node.children) {
+            const btn = child.getComponent(Button)
+            if (btn && btn.clickEvents.some(ev => legacy.includes(ev.handler))) child.active = false
+        }
     }
 
     private bindMenu(name: string, items: string[], handler: (text: string) => void) {
@@ -74,9 +83,8 @@ export class eqSelectCardCtrl3 extends Component {
     private onProfession(text: string) { this.$profession = (!text || text === '全部') ? null : text; this.applyVisibility() }
     private onAttr(text: string) { this.$attr = (!text || text === '全部') ? null : text; this.applyVisibility() }
 
-    // 综合顶部区间 + 四个下拉维度判断单件是否显示（不重建列表，保持与 this.create 的索引对齐）
+    // 综合四个下拉维度判断单件是否显示（不重建列表，保持与 this.create 的索引对齐）
     private passFilter(c: EquipmentStateCreate): boolean {
-        if (this.$starRange && !this.$starRange(c.star)) return false
         if (this.$star != null && c.star !== this.$star) return false
         if (this.$type != null && c.eqType !== this.$type) return false
         if (this.$profession && c.profession !== this.$profession) return false
@@ -138,19 +146,6 @@ export class eqSelectCardCtrl3 extends Component {
         9: "#FF00FF"  // 仙器 亮紫最高阶
     };
 
-    // --- 按星级区间筛选显示（顶部按钮：全部/普通/稀有/传说）---
-    private filterByStar(match: (star: number) => boolean) {
-        AudioMgr.inst.playOneShot("sound/other/click");
-        this.$starRange = match;
-        this.applyVisibility();
-    }
-    public filterBelow3Star() { this.filterByStar(s => s < 3.5); }
-    public filter3HalfStar()   { this.filterByStar(s => s >= 3.5 && s < 4); }
-    public filter4Star()       { this.filterByStar(s => s >= 4 && s < 4.5); }
-    public filter4HalfStar()   { this.filterByStar(s => s >= 4.5); }
-    public filterAll()         { this.filterByStar(() => true); }
-    public showAll()           { this.filterByStar(() => true); }
-
     // 一键选择：把所有显示的装备全部勾选进分解列表（默认每个选1个）
     public selectAll() {
         AudioMgr.inst.playOneShot("sound/other/click");
@@ -180,16 +175,21 @@ export class eqSelectCardCtrl3 extends Component {
     }
     public async canleQianhua() {
         AudioMgr.inst.playOneShot("sound/other/click");
-        this.node.parent.getChildByName("qianghuaCtrl").getChildByName("congCard").getChildByName("main_bg").getComponent(Sprite).spriteFrame =
-            await util.bundle.load(`image/qianghua/congCard2/spriteFrame`, SpriteFrame)
-        this.node.parent.getChildByName("eqQianghuaCtrl").getChildByName("congCard").getChildByName("num").getComponent(Label).string = null
-        this.node.parent.getChildByName("eqQianghuaCtrl").getComponent(EqFengjieCtrl).myMap.clear();
+        // 用 render 时保存的 EqFengjieCtrl 实例复位分解入口的已选图标与数量，
+        // 不能按强化面板的节点名（qianghuaCtrl/eqQianghuaCtrl）查找，否则取到 null 会抛异常导致下面的复位循环执行不到
+        const fengjie = this.eqFengjieCtrl
+        if (fengjie && fengjie.congCard) {
+            fengjie.congCard.getChildByName("main_bg").getComponent(Sprite).spriteFrame =
+                await util.bundle.load(`image/qianghua/congCard2/spriteFrame`, SpriteFrame)
+            fengjie.congCard.getChildByName("num").getComponent(Label).string = null
+        }
+        // 清空选择映射（与 EqFengjieCtrl.myMap 为同一引用）
+        this.myMap.clear();
         const childrens = [...this.ContentNode.children]
         for (let i = 0; i < childrens.length; i++) {
             const node = childrens[i];
             node.getChildByName("Toggle").getComponent(Toggle).isChecked = false
             node.getChildByName("stackCount").getComponent(Label).string = this.create[i].stackCount + ""
-            node.getChildByName("Toggle").getComponent(Toggle).isChecked = false
             node.getChildByName("itemCount").getComponent(Label).string = "1"
             node.getChildByName("cong").active = false
         }
@@ -202,8 +202,8 @@ export class eqSelectCardCtrl3 extends Component {
         this.eqFengjieCtrl = qianghuaCtrlInstance
         this.node.active = true
         this.ensureBound()
-        // 重新打开视为全新选择：复位四个下拉与顶部区间过滤，下拉文字回“全部”
-        this.$star = null; this.$type = null; this.$profession = null; this.$attr = null; this.$starRange = null
+        // 重新打开视为全新选择：复位四个下拉过滤条件，下拉文字回“全部”
+        this.$star = null; this.$type = null; this.$profession = null; this.$attr = null
         this.$boundList.forEach(b => {
             const comp = b.node && b.node.getComponent(menuView)
             if (comp) comp.showText('全部')
@@ -221,6 +221,9 @@ export class eqSelectCardCtrl3 extends Component {
 
         for (let i = 0; i < create.length; i++) {
             let item = nodePool.get()
+            // 分解用复选框(Toggle)选择：解绑并隐藏节点池复用可能残留的整卡 Button（如强化主卡列表绑定的点击）
+            const btnNode = item.getChildByName("Button")
+            if (btnNode) { btnNode.off("click"); btnNode.active = false }
             item.getChildByName("Toggle").active = true
             item.getChildByName("levelUp").active = false
             item.getChildByName("itemCount").active = false
@@ -263,6 +266,16 @@ export class eqSelectCardCtrl3 extends Component {
             // 已穿戴（goIntoNum != 0）时显示 isUse，否则隐藏（与装备头像 isBattle 同一口径）
             const isUseNode = item.getChildByName("isUse")
             if (isUseNode) isUseNode.active = create[i].goIntoNum != 0
+            // 已穿戴时显示 hero 节点：Sprite 展示穿戴英雄头像、Label 展示英雄名；未穿戴则隐藏
+            const heroNode = item.getChildByName("hero")
+            if (heroNode) {
+                heroNode.active = create[i].goIntoNum != 0
+                // 已穿戴时装备的 goIntoNum 存的是穿戴英雄 id（同 HeroCharacterDetailPorperty：x.goIntoNum+""==create.id）；每次渲染都显式赋值，避免 nodePool 复用残留上一张卡的头像/名字
+                const wearHero = heroNode.active ? getConfig().userData.characters.find(c => c.id + "" == create[i].goIntoNum + "") : null
+                heroNode.getChildByName("Sprite").getComponent(Sprite).spriteFrame =
+                    wearHero ? await util.bundle.load(`game/texture/frames/hero/Header/${wearHero.id}/spriteFrame`, SpriteFrame) : null
+                heroNode.getChildByName("Label").getComponent(Label).string = wearHero ? wearHero.name : ""
+            }
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").active = true
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").getComponent(Label).color = new Color(this.rankColorDict[create[i].flyup]);
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").getComponent(Label).string = this.rankDict[create[i].flyup] || ""

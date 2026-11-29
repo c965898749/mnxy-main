@@ -1,4 +1,4 @@
-import { _decorator, Button, Component, find, instantiate, Label, Node, Prefab, resources, Tween } from 'cc';
+import { _decorator, Button, Color, Component, find, instantiate, Label, Node, Prefab, resources, Tween } from 'cc';
 import { RecuitCardItem } from './RecuitCardItem'
 import { util } from 'db://assets/script/util/util';
 import { AudioMgr } from "../../../../util/resource/AudioMgr";
@@ -32,13 +32,18 @@ export class RecruitCardCtrl extends Component {
         const config = getConfig()
         // console.log(config)
         this.rateNode.getComponent(Label).string = config.userData.rate + "倍"
-        this.diamond1.getComponent(Label).string = "(已有" + config.userData.soul + ")"
+        // 灵石（soul）数量统一用 #0BABBA 样式（diamond1/diamond4 是灵石，diamond2/diamond3 是钻石，不动）
+        const soulLabel = this.diamond1.getComponent(Label)
+        soulLabel.string = "(已有" + config.userData.soul + ")"
+        soulLabel.color = new Color().fromHEX("#0BABBA")
         this.diamond2.getComponent(Label).string = "(已有" + config.userData.diamond + ")"
         this.diamond3.getComponent(Label).string = "(已有" + config.userData.diamond + ")"
-        this.diamond4.getComponent(Label).string = "(已有" + config.userData.soul + ")"
+        const soulLabel4 = this.diamond4.getComponent(Label)
+        soulLabel4.string = "(已有" + config.userData.soul + ")"
+        soulLabel4.color = new Color().fromHEX("#0BABBA")
     }
 
-    onGStart3(recruitCardCtrl: recruitCardCtrl) {
+    onGStart3(recruitCardCtrl: RecruitCardCtrl) {
         this.BlockInputEvents.active = true
         const config = getConfig()
         const token = getToken()
@@ -70,7 +75,9 @@ export class RecruitCardCtrl extends Component {
                     AudioMgr.inst.playOneShot("sound/other/click");
                     if (this.onceCard.children.length > 0) {
                         let comp = this.onceCard.getChildByName("RecuitCardItem").getComponent(RecuitCardItem);
-                        comp.init(dto.hero, recruitCardCtrl.cb);
+                        comp.init(dto.hero, () => {
+                            this.buttonOk.node.active = true;
+                        });
                         config.userData.characters = dto.characters
                         config.userData.soul = user.soul
                         localStorage.setItem("UserConfigData", JSON.stringify(config))
@@ -104,7 +111,7 @@ export class RecruitCardCtrl extends Component {
 
     }
 
-    onGStart(recruitCardCtrl: recruitCardCtrl) {
+    onGStart(recruitCardCtrl: RecruitCardCtrl) {
         this.BlockInputEvents.active = true
         const config = getConfig()
         const token = getToken()
@@ -136,7 +143,9 @@ export class RecruitCardCtrl extends Component {
                     AudioMgr.inst.playOneShot("sound/other/click");
                     if (this.onceCard.children.length > 0) {
                         let comp = this.onceCard.getChildByName("RecuitCardItem").getComponent(RecuitCardItem);
-                        comp.init(dto.hero, recruitCardCtrl.cb);
+                        comp.init(dto.hero, () => {
+                            this.buttonOk.node.active = true;
+                        });
                         config.userData.characters = dto.characters
                         config.userData.diamond = user.diamond
                         localStorage.setItem("UserConfigData", JSON.stringify(config))

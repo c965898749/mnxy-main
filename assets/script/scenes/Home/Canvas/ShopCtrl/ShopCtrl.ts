@@ -1,4 +1,4 @@
-import { _decorator, Button, Component, director, EventTouch, Label, Node, Prefab, Sprite, SpriteFrame, UITransform, Vec3 } from 'cc';
+import { _decorator, Button, Component, director, EditBox, EventTouch, Label, Node, Prefab, Sprite, SpriteFrame, UITransform, Vec3 } from 'cc';
 import { getConfig, getToken } from 'db://assets/script/common/config/config';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
@@ -32,6 +32,8 @@ export class ShopCtrl extends Component {
     byItemDetail = null
     // 当前详情弹窗(byItemDetail)是否为功勋商城商品：buyBtn 据此分流到 buyStore2 / buyGongxunStore
     byIsGongxun = false
+    // shuru 下的数量输入框(场景节点 numEdit)：点击 shuru 时显隐，输入结束回写 byNum
+    $numEdit: EditBox = null
     timer = 0
     @property(Node)
     byNum: Node
@@ -43,7 +45,49 @@ export class ShopCtrl extends Component {
     start() {
         this.init("0")
         this.isChongzhi = false
+        this.initNumInput()
         // this.init2()
+    }
+
+    // 绑定“点 shuru 直接输入数量”：省去按 pl/mu 左右加减
+    initNumInput() {
+        const shuru = this.introduceBack.getChildByName("shuru")
+        if (!shuru) return
+        const editNode = shuru.getChildByName("numEdit")
+        this.$numEdit = editNode ? editNode.getComponent(EditBox) : null
+        if (this.$numEdit) {
+            this.$numEdit.inputMode = EditBox.InputMode.NUMERIC
+            // 回车间与收起键盘都会结束编辑，commitNumInput 内有 active 防重
+            editNode.on(EditBox.EventType.EDITING_DID_ENDED, this.commitNumInput, this)
+            editNode.on(EditBox.EventType.EDITING_RETURN, this.commitNumInput, this)
+        }
+        shuru.on(Node.EventType.TOUCH_END, this.openNumInput, this)
+    }
+
+    // 点击 shuru：隐藏 num 文本，显示输入框并带入当前数量
+    openNumInput() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        if (!this.$numEdit) return
+        // 已是编辑态：再点在输入框上由 EditBox 自己拉起键盘，这里不重复处理
+        if (this.$numEdit.node.active) return
+        this.$numEdit.string = this.byNum.getComponent(Label).string
+        this.byNum.active = false
+        this.$numEdit.node.active = true
+    }
+
+    // 输入结束：校验后回写 byNum（非法/小于1 归正为 1，与 buyBtn 的数量校验口径一致）
+    commitNumInput() {
+        if (!this.$numEdit || !this.$numEdit.node.active) return
+        const v = Math.floor(Number(this.$numEdit.string))
+        this.byNum.getComponent(Label).string = (v >= 1 ? v : 1).toString()
+        this.$numEdit.node.active = false
+        this.byNum.active = true
+    }
+
+    // 打开/关闭弹窗时复位输入态，避免残留编辑框盖住数量文本
+    resetNumInput() {
+        this.byNum.active = true
+        if (this.$numEdit) this.$numEdit.node.active = false
     }
 
     onEnable() {
@@ -475,6 +519,7 @@ export class ShopCtrl extends Component {
         // 好友/钻石商城：buyBtn 走 buyStore2；数量复位为 1
         this.byIsGongxun = false
         this.byNum.getComponent(Label).string = "1"
+        this.resetNumInput()
         this.introduceBack.getChildByName("name").getComponent(Label).string = itemDetail.itemName
         this.introduceBack.getChildByName("price").getComponent(Label).string = itemDetail.gemPrice + " (剩余" + config.userData.diamond + ")"
         this.introduceBack.getChildByName("yxjm_df_txk").getChildByName("header").getComponent(Sprite).spriteFrame =
@@ -489,6 +534,7 @@ export class ShopCtrl extends Component {
         this.byItemDetail = itemDetail
         this.byIsGongxun = true
         this.byNum.getComponent(Label).string = "1"
+        this.resetNumInput()
         this.introduceBack.getChildByName("name").getComponent(Label).string = itemDetail.itemName
         // 单价(功勋) + 当前剩余功勋
         this.introduceBack.getChildByName("price").getComponent(Label).string =
@@ -556,6 +602,7 @@ export class ShopCtrl extends Component {
         this.introduceBack.active = false
         this.byItemDetail = null
         this.byIsGongxun = false
+        this.resetNumInput()
     }
 
     clickFun(id: any, aa: Node) {

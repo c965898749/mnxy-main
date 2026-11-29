@@ -3,6 +3,7 @@ import { eqQianghuaCtrl } from '../eqQianghuaCtrl/eqQianghuaCtrl';
 import { EquipmentStateCreate, xilianInfo } from 'db://assets/script/game/fight/equipment/EquipmentState';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
+import { getConfig } from 'db://assets/script/common/config/config';
 import { AttrLevelCtrl } from '../qianghua/AttrLevelCtrl';
 import { menuView } from 'db://assets/script/common/common/menuView';
 const { ccclass, property } = _decorator;
@@ -190,6 +191,9 @@ export class eqSelectCardCtrl2 extends Component {
 
         for (let i = 0; i < create.length; i++) {
             let item = nodePool.get()
+            // 从卡用复选框(Toggle)选择：解绑并隐藏节点池复用可能残留的整卡 Button（如强化主卡列表绑定的点击）
+            const btnNode = item.getChildByName("Button")
+            if (btnNode) { btnNode.off("click"); btnNode.active = false }
             item.getChildByName("Toggle").active = true
             item.getChildByName("levelUp").active = false
             item.getChildByName("itemCount").active = false
@@ -232,6 +236,16 @@ export class eqSelectCardCtrl2 extends Component {
             // 已穿戴（goIntoNum != 0）时显示 isUse，否则隐藏（与装备头像 isBattle 同一口径）
             const isUseNode = item.getChildByName("isUse")
             if (isUseNode) isUseNode.active = create[i].goIntoNum != 0
+            // 已穿戴时显示 hero 节点：Sprite 展示穿戴英雄头像、Label 展示英雄名；未穿戴则隐藏
+            const heroNode = item.getChildByName("hero")
+            if (heroNode) {
+                heroNode.active = create[i].goIntoNum != 0
+                // 已穿戴时装备的 goIntoNum 存的是穿戴英雄 id（同 HeroCharacterDetailPorperty：x.goIntoNum+""==create.id）；每次渲染都显式赋值，避免 nodePool 复用残留上一张卡的头像/名字
+                const wearHero = heroNode.active ? getConfig().userData.characters.find(c => c.id + "" == create[i].goIntoNum + "") : null
+                heroNode.getChildByName("Sprite").getComponent(Sprite).spriteFrame =
+                    wearHero ? await util.bundle.load(`game/texture/frames/hero/Header/${wearHero.id}/spriteFrame`, SpriteFrame) : null
+                heroNode.getChildByName("Label").getComponent(Label).string = wearHero ? wearHero.name : ""
+            }
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").active = true
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").getComponent(Label).color = new Color(this.rankColorDict[create[i].flyup]);
             item.getChildByName("yxjm_df_txk").getChildByName("flyup").getComponent(Label).string = this.rankDict[create[i].flyup] || ""

@@ -1,6 +1,7 @@
 import { _decorator, Component, Label, Node, RichText, Sprite, SpriteFrame } from 'cc';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 import { util } from 'db://assets/script/util/util';
+import { getConfig, getToken } from 'db://assets/script/common/config/config';
 const { ccclass, property } = _decorator;
 
 @ccclass('ActiveCtrl')
@@ -273,6 +274,26 @@ export class ActiveCtrl extends Component {
 <color=#FFFFFF><size=16>▶ GM邮箱：chengzhixiang2023@163.com</size></color>
 <color=#FF69B4><size=18>突破等级上限，邀好友领豪礼，畅玩新版本！</size></color>
 <color=#CCCCCC><size=14>【QQ神仙依梦工作室】2026年02月16日</size></color>`
+        }
+        // 动态公告：先尝试拉 GM 后台配置的 notice_content（str=活动码），命中则用服务器富文本，
+        // 失败/为空则回退上面按 page 拼出的硬编码文案（兼容旧后端、可灰度）。
+        try {
+            const config = getConfig()
+            const postData = { token: getToken(), str: this.page };
+            const options = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(postData),
+            };
+            const resp = await fetch(config.ServerUrl.url + "getActivityNotice", options)
+            if (resp.ok) {
+                const data = await resp.json()
+                if (data && data.success == '1' && data.data) {
+                    content = data.data
+                }
+            }
+        } catch (e) {
+            console.log("getActivityNotice fallback to hardcoded", e)
         }
         this.ContentNode.getComponent(RichText).string = content
     }

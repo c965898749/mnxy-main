@@ -1,4 +1,4 @@
-import { _decorator, Component, instantiate, Label, Node, Prefab, RichText, Sprite, SpriteFrame } from 'cc';
+import { _decorator, Component, instantiate, Label, Node, Prefab, RichText, Sprite, SpriteFrame, UITransform } from 'cc';
 import { util } from '../../../../util/util';
 import { CharacterEnum } from '../../../../game/fight/character/CharacterEnum';
 import { EquipmentStateCreate, xilianInfo } from 'db://assets/script/game/fight/equipment/EquipmentState';
@@ -78,6 +78,9 @@ export class EqHeroCharacterDetailPorperty extends Component {
     async renderProperty(create: EquipmentStateCreate, clickFun?: (characters: EquipmentStateCreate, node: Node) => any) {
         console.log('renderProperty', create.gemList)
         this.$state = create
+        // 炫耀入口已迁到聊天快捷面板，装备详情不再挂“炫耀一下”按钮（清掉历史注入残留）
+        const oldBtn = this.node.getChildByName('showoff_btn')
+        if (oldBtn) oldBtn.destroy()
         this.node.getChildByName("Name").getComponent(Label).string = "名称: " + create.name + (create.flyup > 0 ? "+" + create.flyup : "");
         this.node.getChildByName("Lv").getComponent(Label).string = "Lv: " + create.lv
         this.node.getChildByName("introduce").getComponent(Label).string = create.introduce + ''
@@ -142,11 +145,12 @@ export class EqHeroCharacterDetailPorperty extends Component {
                 spr.spriteFrame = sf;
             });
         }
-        this.node.getChildByName("Xilian").children.forEach(n => n.active = false)
-        // 先判空数组，同时避免children越界
-        if (create?.xilianList && create.xilianList.length > 0) {
-            const xilianNode = this.node.getChildByName("Xilian");
-            if (xilianNode) {
+        // Xilian 节点在部分预制体（如 CharacterDetail2）里没有，先取一次统一判空，避免 null.children 崩
+        const xilianNode = this.node.getChildByName("Xilian");
+        if (xilianNode) {
+            xilianNode.children.forEach(n => n.active = false)
+            // 先判空数组，同时避免children越界
+            if (create?.xilianList && create.xilianList.length > 0) {
                 for (let i = 0; i < create.xilianList.length; i++) {
                     const child = xilianNode.children[i];
                     if (!child) continue;
@@ -160,42 +164,49 @@ export class EqHeroCharacterDetailPorperty extends Component {
         }
 
 
-        this.node.getChildByName("sell").off("click")
-        if (create.goIntoNum != 0) {
-            this.node.getChildByName("sell").active = true
-            this.node.getChildByName("sell").on("click", () => { if (clickFun) clickFun(create, this.node) })
-        } else {
-            this.node.getChildByName("sell").active = false
+        // sell / suo 在部分精简预制体里没有，取节点判空后再操作
+        const sellNode = this.node.getChildByName("sell");
+        if (sellNode) {
+            sellNode.off("click")
+            if (create.goIntoNum != 0) {
+                sellNode.active = true
+                sellNode.on("click", () => { if (clickFun) clickFun(create, this.node) })
+            } else {
+                sellNode.active = false
+            }
         }
-        this.node.getChildByName("suo").off("click")
-        if (create.isSuo == 1) {
-            this.node.getChildByName("suo").getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_g/spriteFrame", SpriteFrame);
-        } else {
-            this.node.getChildByName("suo").getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_k/spriteFrame", SpriteFrame);
-        }
-        this.node.getChildByName("suo").on("click", async () => {
-            AudioMgr.inst.playOneShot("sound/other/click");
-            const config = getConfig();
-            const token = getToken();
-            const postData = { token: token, id: create.uuid + "", userId: config.userData.userId };
-            const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(postData) };
-            fetch(config.ServerUrl.url + "toggleEquipSuo", options)
-                .then(r => r.json())
-                .then(async data => {
-                    if (data.success == 1) {
-                        create.isSuo = data.data;
-                        // 同步更新缓存中的装备锁状态
-                        const equip = config.userData.equipments.find(e => e.uuid === create.uuid);
-                        if (equip) equip.isSuo = data.data;
-                        if (create.isSuo == 1) {
-                            this.node.getChildByName("suo").getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_g/spriteFrame", SpriteFrame);
-                        } else {
-                            this.node.getChildByName("suo").getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_k/spriteFrame", SpriteFrame);
+        const suoNode = this.node.getChildByName("suo");
+        if (suoNode) {
+            suoNode.off("click")
+            if (create.isSuo == 1) {
+                suoNode.getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_g/spriteFrame", SpriteFrame);
+            } else {
+                suoNode.getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_k/spriteFrame", SpriteFrame);
+            }
+            suoNode.on("click", async () => {
+                AudioMgr.inst.playOneShot("sound/other/click");
+                const config = getConfig();
+                const token = getToken();
+                const postData = { token: token, id: create.uuid + "", userId: config.userData.userId };
+                const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(postData) };
+                fetch(config.ServerUrl.url + "toggleEquipSuo", options)
+                    .then(r => r.json())
+                    .then(async data => {
+                        if (data.success == 1) {
+                            create.isSuo = data.data;
+                            // 同步更新缓存中的装备锁状态
+                            const equip = config.userData.equipments.find(e => e.uuid === create.uuid);
+                            if (equip) equip.isSuo = data.data;
+                            if (create.isSuo == 1) {
+                                suoNode.getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_g/spriteFrame", SpriteFrame);
+                            } else {
+                                suoNode.getComponent(Sprite).spriteFrame = await util.bundle.load("image/ui/suo_k/spriteFrame", SpriteFrame);
+                            }
+                            localStorage.setItem("UserConfigData", JSON.stringify(config));
                         }
-                        localStorage.setItem("UserConfigData", JSON.stringify(config));
-                    }
-                });
-        });
+                    });
+            });
+        }
     }
     formatRefineList(xilian: xilianInfo): string {
         if (!xilian) return '';
@@ -212,6 +223,26 @@ export class EqHeroCharacterDetailPorperty extends Component {
         return `<color=${qColor}><size=20>${attrName}+${valStr}</size></color>`;
     }
 
+    /** 拉取装备技能数据（skillList / skillLevel 等），失败返回 null。refreshSkillValue 与 showAllProperty 共用 */
+    private async queryEqSkillData(uuid): Promise<any> {
+        if (uuid == null || uuid === '') return null
+        const config = getConfig()
+        const token = getToken()
+        try {
+            const resp = await fetch(config.ServerUrl.url + "eqSkillList", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: token, userId: config.userData.userId, id: uuid + "" })
+            })
+            if (!resp.ok) return null
+            const data = await resp.json()
+            if (data && data.success == '1' && data.data) return data.data
+            return null
+        } catch (e) {
+            return null
+        }
+    }
+
     /**
      * 拉取该装备“使用中”技能并显示为“名称 Lv等级”；无技能则显示“无”。
      * 技能等级由后端根据宝石换算，因此换宝石后需再次调用以动态刷新。
@@ -223,29 +254,13 @@ export class EqHeroCharacterDetailPorperty extends Component {
         const lab = valueNode ? valueNode.getComponent(Label) : null
         if (!lab) return
         if (!create || !create.uuid) { lab.string = "无"; return }
-        const config = getConfig()
-        const token = getToken()
-        try {
-            const resp = await fetch(config.ServerUrl.url + "eqSkillList", {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: token, userId: config.userData.userId, id: create.uuid + "" })
-            })
-            if (!resp.ok) { lab.string = "无"; return }
-            const data = await resp.json()
-            if (data && data.success == '1' && data.data) {
-                const list = data.data.skillList || []
-                const active = list.find(s => s.isActive == 1)
-                if (active) {
-                    const lv = active.skillLevel != null ? active.skillLevel : data.data.skillLevel
-                    lab.string = (active.name || "") + " Lv" + lv
-                } else {
-                    lab.string = "无"
-                }
-            } else {
-                lab.string = "无"
-            }
-        } catch (e) {
+        const d = await this.queryEqSkillData(create.uuid)
+        const list = d?.skillList || []
+        const active = list.find(s => s.isActive == 1)
+        if (active) {
+            const lv = active.skillLevel != null ? active.skillLevel : d.skillLevel
+            lab.string = (active.name || "") + " Lv" + lv
+        } else {
             lab.string = "无"
         }
     }
@@ -461,6 +476,20 @@ export class EqHeroCharacterDetailPorperty extends Component {
             }
             richTextStr += `<size=25><color=${colorHex}>${skillName}+${showVal}</color></size>\n`;
         });
+
+        // ========== 装备技能：使用中技能 名称 + Lv + 详细效果说明（description 已由后端按等级填好数值） ==========
+        richTextStr += `\n<size=25><color=#C29655>装备技能：</color></size>\n`;
+        const skillData = await this.queryEqSkillData(this.$state.uuid);
+        const activeSkill = (skillData?.skillList || []).find(s => s.isActive == 1);
+        if (activeSkill) {
+            const sLv = activeSkill.skillLevel != null ? activeSkill.skillLevel : skillData.skillLevel;
+            richTextStr += `<size=25><color=#C29655>${activeSkill.name} Lv${sLv}</color></size>\n`;
+            if (activeSkill.description) {
+                richTextStr += `<size=20><color=#FFDD77>${activeSkill.description}</color></size>\n`;
+            }
+        } else {
+            richTextStr += `<size=25><color=#C29655>无</color></size>\n`;
+        }
 
         await util.message.eqIntroduce({ message: richTextStr })
 

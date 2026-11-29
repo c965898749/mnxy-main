@@ -1,0 +1,41 @@
+
+animation.png
+size: 682,104
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+frame_0
+  rotate: false
+  xy: 2, 2
+  size: 65, 100
+  orig: 65, 100
+  offset: 0, 0
+  index: -1
+frame_1
+  rotate: false
+  xy: 70, 3
+  size: 66, 98
+  orig: 66, 98
+  offset: 0, 0
+  index: -1
+frame_2
+  rotate: false
+  xy: 140, 5
+  size: 62, 94
+  orig: 62, 94
+  offset: 0, 0
+  index: -1
+frame_3
+  rotate: false
+  xy: 208, 6
+  size: 61, 92
+  orig: 61, 92
+  offset: 0, 0
+  index: -1
+frame_4
+  rotate: false
+  xy: 274, 6
+  size: 66, 91
+  orig: 66, 91
+  offset: 0, 0
+  index: -1

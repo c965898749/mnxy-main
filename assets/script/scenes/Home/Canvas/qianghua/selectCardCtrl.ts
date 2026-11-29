@@ -31,6 +31,8 @@ export class SelectCardCtrl extends Component {
     // 外部传入的原始列表与点击回调（过滤基于原始列表，点击仍用原回调）
     private $sourceList: CharacterStateCreate[] = []
     private $clickFun: (characters: CharacterStateCreate, node: Node) => any = null
+    // 可选：点击左侧头像查看卡牌详情的回调（不传则头像不可点，保持 qianghua/Arena 原行为）
+    private $detailFun: (characters: CharacterStateCreate, node: Node) => any = null
 
     // 下拉是否已接线，以及已绑定的节点/回调（供解绑）
     private $bound: boolean = false
@@ -104,11 +106,12 @@ export class SelectCardCtrl extends Component {
     }
 
     // 外部入口：传入全量列表与点击回调；每次打开复位过滤并接线
-    async render(create: CharacterStateCreate[], clickFun?: (characters: CharacterStateCreate, node: Node) => any) {
+    async render(create: CharacterStateCreate[], clickFun?: (characters: CharacterStateCreate, node: Node) => any, detailFun?: (characters: CharacterStateCreate, node: Node) => any) {
         this.node.active = true
         this.ensureBound()
         this.$sourceList = create
         this.$clickFun = clickFun
+        this.$detailFun = detailFun ?? null
         // 重新打开视为全新选择：复位四个筛选条件与下拉显示文字
         this.$star = null; this.$camp = null; this.$profession = null; this.$lvRange = null
         this.$boundList.forEach(b => {
@@ -127,6 +130,7 @@ export class SelectCardCtrl extends Component {
         for (let i = 0; i < childrens.length; i++) {
             const node = childrens[i];
             node.getChildByName("Button").off("click")
+            node.getChildByName("yxjm_df_txk")?.off(Node.EventType.TOUCH_END)
             nodePool.put(node)
         }
         for (let i = 0; i < create.length; i++) {
@@ -143,7 +147,9 @@ export class SelectCardCtrl extends Component {
                 }
             }
             item.getChildByName("stackCount").getComponent(Label).string = create[i].stackCount + ""
-            item.getChildByName("name").getComponent(Label).string = create[i].name + "  Lv" + create[i].lv + "/" + create[i].maxLv
+            // maxLv 对未拥有卡（allCardList）为 null，避免拼成 "Lv1/null"
+            const maxLv = create[i].maxLv
+            item.getChildByName("name").getComponent(Label).string = create[i].name + "  Lv" + create[i].lv + (maxLv != null ? "/" + maxLv : "")
             // 仙、佛、圣、魔、妖、兽
             const cmp = new Map([
                 ['sacred', '仙界'],
@@ -158,6 +164,14 @@ export class SelectCardCtrl extends Component {
             item.getChildByName("Button").getComponent(Button).transition = 3
             item.getChildByName("Button").getComponent(Button).zoomScale = 0.9
             item.getChildByName("Button").on("click", () => { if (this.$clickFun) this.$clickFun(create[i], this.node) })
+            // 左侧头像：仅在传入 detailFun 时可点，弹出卡牌详情供参考
+            const avatarNode = item.getChildByName("yxjm_df_txk")
+            if (avatarNode) {
+                avatarNode.off(Node.EventType.TOUCH_END)
+                if (this.$detailFun) {
+                    avatarNode.on(Node.EventType.TOUCH_END, () => { if (this.$detailFun) this.$detailFun(create[i], this.node) })
+                }
+            }
             this.ContentNode.addChild(item)
             continue
         }

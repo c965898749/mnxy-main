@@ -1,7 +1,8 @@
 import { _decorator, AudioClip, AudioSource, Color, Component, director, EventTouch, Graphics, Label, math, Mask, Node, screen, Slider, UITransform } from 'cc';
-import { chatCache, getConfig, getToken } from '../../common/config/config';
+import { getConfig, getToken } from '../../common/config/config';
 import { util } from '../../util/util';
 import { AudioMgr } from '../../util/resource/AudioMgr';
+import { MessageBadge } from './Canvas/MessageCrtl/MessageBadge';
 const { ccclass, property } = _decorator;
 
 @ccclass('HomeCanvas')
@@ -10,6 +11,8 @@ export class HomeCanvas extends Component {
     timer = 0
     // ===== 世界BOSS 中间滚动公告（代码动态创建，无需手动搭节点） =====
     private wbBanner: Node = null
+    // 横幅的半透明底（原生端 Graphics 在节点 disable→enable 后不会重传顶点，每次显示都得重画）
+    private wbBannerBg: Graphics = null
     private wbLabelNode: Node = null
     private wbBannerW = 0
     private wbBannerH = 0
@@ -32,6 +35,13 @@ export class HomeCanvas extends Component {
     start() {
         this.audioSource = this.node.getComponent(AudioSource)
         this.ensureWbBanner()
+        // 进主界面先刷一次消息入口角标（战斗结束、礼包发放等变更后由 refreshMessageBadge 触发）
+        HomeCanvas.refreshMessageBadge()
+    }
+
+    /** 消息入口角标刷新入口：战斗结束、兑换码发礼包等消息变更后调用一次即可 */
+    public static refreshMessageBadge() {
+        MessageBadge.refresh()
     }
 
 
@@ -67,11 +77,8 @@ export class HomeCanvas extends Component {
                             close()
                         })
                         director.loadScene("login")
-                    }else  {
-                        let map=data.data
-                        let list=map["world"]
-                        chatCache.saveToLocals(list)
                     }
+                    // 聊天数据不再从 isTrue 下发：世界/私聊走 ChatCrtl 自己的 chatMsgList 轮询，这个接口只管登录态
                 })
                 .catch(error => {
                     console.error('There was a problem with the fetch operation:', error);
@@ -114,9 +121,8 @@ export class HomeCanvas extends Component {
         bg.parent = banner
         bg.layer = banner.layer
         const bgG = bg.addComponent(Graphics)
-        bgG.fillColor = new Color(0, 0, 0, 140)
-        bgG.rect(-this.wbBannerW / 2, -this.wbBannerH / 2, this.wbBannerW, this.wbBannerH)
-        bgG.fill()
+        this.wbBannerBg = bgG
+        this.wbDrawBannerBg()
 
         // 裁剪区（文本只在横幅内可见）
         const clip = new Node('clip')
@@ -144,6 +150,16 @@ export class HomeCanvas extends Component {
         this.wbLabelNode = label
     }
 
+    /** 重画横幅半透明底：clear+重画会重新置上顶点的上传标记，否则移动端第二次显示时只有文字没有底 */
+    private wbDrawBannerBg() {
+        const g = this.wbBannerBg
+        if (!g || !g.isValid) return
+        g.clear()
+        g.fillColor = new Color(0, 0, 0, 140)
+        g.rect(-this.wbBannerW / 2, -this.wbBannerH / 2, this.wbBannerW, this.wbBannerH)
+        g.fill()
+    }
+
     private updateWbBanner(deltaTime: number) {
         if (!this.wbLabelNode) return
         // 定时拉取世界BOSS公告
@@ -164,7 +180,10 @@ export class HomeCanvas extends Component {
                 this.wbCyclesPlayed++
                 this.wbQueue = this.wbAll.slice()
             }
-            if (this.wbBanner) this.wbBanner.active = true
+            if (this.wbBanner) {
+                this.wbBanner.active = true
+                this.wbDrawBannerBg()
+            }
             const msg = this.wbQueue.shift()
             const lbl = this.wbLabelNode.getComponent(Label)
             lbl.string = msg

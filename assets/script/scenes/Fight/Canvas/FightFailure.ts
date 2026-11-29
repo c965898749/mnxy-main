@@ -33,6 +33,8 @@ export class FightFailure extends Component {
         // this.node.active = false
         // this.FightMap.active = false
         find('Canvas').getComponent(HomeCanvas).audioSource.play()
+        // 本场结算已生成战报等消息，回主界面顺手刷一次消息入口角标
+        HomeCanvas.refreshMessageBadge()
         this.FightMap.removeFromParent();
         this.FightMap.destroy();
         // this.FightMap.destroy

@@ -1,4 +1,4 @@
-import { _decorator, AudioClip, AudioSource, Component, director, EventTouch, find, instantiate, Label, math, Node, Prefab, screen, Sprite, SpriteFrame, tween, UITransform, v3, Vec3 } from 'cc';
+import { _decorator, AudioClip, AudioSource, Button, Component, director, EventTouch, find, instantiate, Label, math, Node, Prefab, screen, Sprite, SpriteFrame, tween, UITransform, v3, Vec3 } from 'cc';
 import { util } from '../../../util/util';
 import { getConfig, getToken } from '../../../common/config/config';
 import { AudioMgr } from "../../../util/resource/AudioMgr";
@@ -7,6 +7,7 @@ import { LCoin } from '../../../common/common/Language';
 import { HolPreLoad } from '../../../prefab/HolPreLoad';
 import { HomeCanvas } from '../HomeCanvas';
 import { Rewards } from '../rewards/Rewards';
+import { TradeCtrl } from './TradeCtrl/TradeCtrl';
 const { ccclass, property } = _decorator;
 
 @ccclass('HomeBuildings')
@@ -138,7 +139,36 @@ export class HomeBuildings extends Component {
         // 设置 100%
         //战力计算
         this.node.getChildByName("mid").getChildByName("user_fight_count").getComponent(Label).string = this.power + ""
+        this.bindTradeEntry()
         holPreLoad.setProcess(100)
+    }
+
+    /**
+     * 交易广场入口：other/Layout 下的 cave（原“洞府”）在场景里是个死按钮（Button.clickEvents 为空、全工程无人绑），
+     * 直接复用它做入口，改名与绑事件都在运行时做，避免改 32 万行的 Home.scene
+     */
+    private bindTradeEntry() {
+        const cave = this.node.getChildByName("other")?.getChildByName("Layout")?.getChildByName("cave")
+        if (!cave) return
+        const btn = cave.getComponent(Button)
+        if (btn) {
+            // 按压缩放反馈对齐同排的 chat/bag/seting（cave 预制里是 NONE）
+            btn.transition = Button.Transition.SCALE
+            btn.zoomScale = 0.8
+        }
+        // 先 off 再 on 防重复绑定
+        cave.off("click")
+        cave.on("click", this.openTrade, this)
+        const lab = cave.getChildByName("Label")?.getComponent(Label)
+        if (lab) lab.string = "交易"
+    }
+
+    public openTrade() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        TradeCtrl.open(0, 0)
+        // 图标行是浮层，进面板后收起来，免得压在交易广场下面
+        const other = this.node.getChildByName("other")
+        if (other) other.active = false
     }
 
     isAroundChristmas(): boolean {
@@ -832,14 +862,21 @@ export class HomeBuildings extends Component {
             })
             .then(async data => {
                 if (data.success == '1') {
-                    const userInfo = data.data;
-                    config.userData.gold = userInfo.gold
-                    config.userData.characters = userInfo.characterList
-                    localStorage.setItem("UserConfigData", JSON.stringify(config))
-                    localStorage.setItem('Leave_EnergyNumber2', userInfo.tiliCount + "");
-                    localStorage.setItem('LastGetTime1', userInfo.tiliCountTime + "");
-                    localStorage.setItem('LastGetHuoliTime1', userInfo.huoliCountTime + "");
-                    localStorage.setItem('Leave_EnergyHuoliNumber2', userInfo.huoliCount + "");
+                    // useBagItem 返回的是 { rewards, user } 结构（与 receive/本文件上方那处一致），
+                    // 早期这里直接把 data.data 当 UserInfo 用，characterList/gold/tiliCount 全取到 undefined，
+                    // config.userData.characters 被写成 undefined → 一 refresh 首页卡组就“全部清空”（服务端数据没丢，只是本地缓存被覆盖）
+                    const payload = data.data || {};
+                    const userInfo = payload.user || payload;
+                    // 兜底：只有确实拿到用户快照才覆盖本地资产，任何一次异常返回都不允许把卡组/货币写空
+                    if (userInfo && userInfo.characterList) {
+                        config.userData.gold = userInfo.gold
+                        config.userData.characters = userInfo.characterList
+                        localStorage.setItem("UserConfigData", JSON.stringify(config))
+                        localStorage.setItem('Leave_EnergyNumber2', userInfo.tiliCount + "");
+                        localStorage.setItem('LastGetTime1', userInfo.tiliCountTime + "");
+                        localStorage.setItem('LastGetHuoliTime1', userInfo.huoliCountTime + "");
+                        localStorage.setItem('Leave_EnergyHuoliNumber2', userInfo.huoliCount + "");
+                    }
                     // const close = util.message.confirm({ message: data.errorMsg || "服务器异常" })
                 } else {
                     const close = util.message.confirm({ message: data.errorMsg || "服务器异常" })

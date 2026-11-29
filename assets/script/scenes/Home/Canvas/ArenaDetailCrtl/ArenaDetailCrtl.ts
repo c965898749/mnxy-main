@@ -187,28 +187,39 @@ export class ArenaDetailCrtl extends Component {
     upDateIndexByX() {
         let count = this.arr.length;
         let source = this.arr.filter(x => x.id == this.touchId)[0]
-        let flag = true;
+        if (!source) return
+        // 找离松手点最近的一个其它槽（而不是逐个比 <40）；槽间距 120，交换半径放宽到 70：
+        // 原来必须把卡几乎完全盖住目标槽中心才触发，稍微偏点就弹回，所以“很难拖动”
+        let target = null
+        let minDist = Number.MAX_VALUE
         for (let i = 0; i < count; i++) {
-            let target = this.arr[i]
-            if (target.id == this.touchId) {
+            let t = this.arr[i]
+            if (t.id == this.touchId) {
                 continue
             }
-            if (this.distanceTo(source.checkPos, target.checkPos) < 40) {
-                flag = false
-                let name = source.name
-                source.name = target.name
-                target.name = name
-                target.originPos = source.originPos
-                source.originPos = target.checkPos
-                target.checkPos = target.originPos
-                source.checkPos = source.originPos
-                tween(source.node)
-                    .to(this.moveSpeed, { position: source.originPos })
-                    .start()
-                tween(target.node)
-                    .to(this.moveSpeed, { position: target.originPos })
-                    .start()
+            let d = this.distanceTo(source.checkPos, t.originPos)
+            if (d < minDist) {
+                minDist = d
+                target = t
             }
+        }
+        let flag = true;
+        if (target && minDist < 70) {
+            flag = false
+            let name = source.name
+            source.name = target.name
+            target.name = name
+            let sOrigin = source.originPos
+            source.originPos = target.originPos
+            target.originPos = sOrigin
+            target.checkPos = target.originPos
+            source.checkPos = source.originPos
+            tween(source.node)
+                .to(this.moveSpeed, { position: source.originPos })
+                .start()
+            tween(target.node)
+                .to(this.moveSpeed, { position: target.originPos })
+                .start()
         }
         if (flag) {
             tween(source.node)

@@ -15,34 +15,38 @@ export class Rewards extends Component {
         if (rewards) {
             this.itemNode.active = true
             for (var i = 0; i < rewards.length; i++) {
-                this.itemNode.children[i].getChildByName("Label").getComponent(Label).string = rewards[i].rewardAmount
+                // 预制体奖励槽位固定，超出部分不展示，避免 children[i] 越界（如九霄箱等多个产出礼包）
+                const slot = this.itemNode.children[i]
+                if (!slot) break
+                slot.getChildByName("Label").getComponent(Label).string = rewards[i].rewardAmount
                 if ("1" == rewards[i].rewardType) {
                     //灵石
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('image/ui/icon_08/spriteFrame', SpriteFrame)
                 } else if ("2" == rewards[i].rewardType) {
                     //金边
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('image/ui/icon_22/spriteFrame', SpriteFrame)
                 } else if ("3" == rewards[i].rewardType) {
                     //魂魄
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('image/ui/qiu/spriteFrame', SpriteFrame)
                 } else if ("7" == rewards[i].rewardType) {
                     //功勋
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('image/ui/icon_sd_zsl/spriteFrame', SpriteFrame)
                 } else if ("4" == rewards[i].rewardType) {
                     //护法、装备
                     const meta = CharacterEnum[rewards[i].itemId]
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('game/texture/frames/hero/Header/' + rewards[i].itemId + '/spriteFrame', SpriteFrame)
-                    this.itemNode.children[i].getChildByName("Label").getComponent(Label).string = meta.name
+                    // 客户端未注册该卡（CharacterEnum 查不到）时用后端下发的 itemName 兑底，不能直接取 meta.name 否则抛异常闪退
+                    slot.getChildByName("Label").getComponent(Label).string = meta ? meta.name : rewards[i].itemName
                 } else if ("6" == rewards[i].rewardType || "5" == rewards[i].rewardType) {
                     //材料
-                    this.itemNode.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
+                    slot.getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load(rewards[i].img, SpriteFrame)
-                    this.itemNode.children[i].getChildByName("Label").getComponent(Label).string = rewards[i].itemName
+                    slot.getChildByName("Label").getComponent(Label).string = rewards[i].itemName
                 }
             }
 

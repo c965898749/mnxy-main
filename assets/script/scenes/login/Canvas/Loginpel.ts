@@ -54,30 +54,45 @@ export class Loginpel extends Component {
     serverList = [
         { "id": 1, "name": "梦回西游", "url": "https://czx.yimem.com:3002/" },
         { "id": 2, "name": "再续前缘", "url": "https://czx.yimem.com:3004/" },
+        { "id": 3, "name": "霸唱天下", "url": "https://czx.yimem.com:3006/" }
     ]
     url = localStorage.getItem("url") ?? this.serverList[0].url;
 //更新公告内容
-            content = `<color=#FF4500><size=28><b>【知彼知己】版本更新公告</b></size></color>
+            content = `<color=#FF4500><size=28><b>【新护法至尊宝 × 玩家自由交易 × 打造5/10连】版本更新公告</b></size></color>
 <color=#FFE4B5><size=20>亲爱的仙友们：</size></color>
-<color=#FFA500><size=19>本次更新已全服上线，开放「查看对方战队」，动手之前先摸一摸对手的家底：</size></color>
-<color=#FFFF00><size=18>▶ 新增：点击对方头像查看对方战队：</size></color>
-<color=#FFFFFF><size=17>面板内列出对方 5 张上阵卡牌的头像（没上阵的卡位不显示），并给出双方战力对比「对方 xxxx vs 我方 xxxx」，战力算法与自己主界面完全同源；看完点「确定」按钮关闭。</size></color>
-<color=#FFFF00><size=18>▶ 以下入口已全部接入：</size></color>
-<color=#FFFFFF><size=17>· 擂台赛：战报列表、对阵挑战、擂台排行榜都能点对方头像，看到的是对方本周在该级擂台报名的阵容（未报名会直接提示），战力对比按擂台口径并带「擂台」前缀</size></color>
-<color=#FFFFFF><size=17>· 抢夺列表：飞升丹与银两的可抢夺玩家列表都能点对方头像，动手前先看看对方阵容值不值得抢</size></color>
-<color=#FFFFFF><size=17>· 排行榜 / 好友列表：点对方头像查看榜单对手与好友的队伍；世界BOSS榜是两个服务器合并在一张榜上的，名字前标了服务器，别服玩家的战队同样能点开看</size></color>
-<color=#FFFFFF><size=17>· 聊天频道：点对方昵称即可查看，原本点消息播放录像不受影响</size></color>
-<color=#FFFF00><size=18>▶ 对方卡牌详情可细看（只读）：</size></color>
-<color=#FFFFFF><size=17>在战队面板点任意一张卡牌头像，可展开这张卡的属性、装备与宝石明细。查看对方卡牌只能阅读，升级、出售、上下阵、穿脱装备等操作一律不会生效；查看自己的卡牌照旧一切正常。</size></color>
-<color=#87CEFA><size=18>▶ 版本前瞻预告：</size></color>
-<color=#FFFFFF><size=17>「称呼系统」继续推进：仙友可获得并佩戴专属称号，在榜单、聊天与战斗亮相中展示。</size></color>
-<color=#FFFFFF><size=17>同批推进「装备技能实装」：已领悟的装备技能将正式在战斗中生效，被动效果按技能等级实际结算，敬请期待！</size></color>
+<color=#FFA500><size=19>本次更新带来五大内容：全新护法「至尊宝」登场 + 玩家之间自由交易（置换）正式上线 + 装备打造开放 5 连 / 10 连 + 新服「霸唱天下」开启 + 一批移动端体验修复，一起看看吧！</size></color>
+<color=#FFFF00><size=18>▶ 全新护法「至尊宝」登场：</size></color>
+<color=#FFFFFF><size=17>· 技能一「叽叽歪歪」：位于场下时每回合开始有几率对敌方全体获得嘲讽，把敌方的普攻与单体攻击引向自己，且嘲讽期间自己受到的伤害大幅降低，是后阵里最稳的拉扯型护法。</size></color>
+<color=#FFFFFF><size=17>· 技能二「剑舞」：受到或躲过伤害、以及回合结束时位于场下都会积攒剑意，出手时消耗全部剑意对敌方全体（含场下）连续挥扫，攒得越久扫得越狠，最高可达十连挥扫。</size></color>
+<color=#FFFFFF><size=17>· 协同「紫霞」：与紫霞同在一队时，双方均可获得生命上限、攻击与速度加成，至尊宝与紫霞这对冤家值得凑齐再上阵。</size></color>
+<color=#FFFFFF><size=17>· 获取途径：集齐魂魄可合成完整护法，也可通过热点召唤书、功勋商店与魂魄商城取得；召唤书生效后当日限时商城会大量产出对应魂魄。</size></color>
+<color=#FF4500><size=16>仙友提示：至尊宝五维成长偏向生存与出手频率，放后阵吃满剑意再登场收割，收益最高。</size></color>
+<color=#FFFF00><size=18>▶ 玩家自由交易（置换）正式上线：</size></color>
+<color=#FFFFFF><size=17>· 聊天面板全新「交易广场」，仙友之间可直接挂单出售 / 购买装备、英雄卡牌与材料，钻石结算，自定价格、自主成交。</size></color>
+<color=#FFFFFF><size=17>· 背包里的可交易材料在聊天快捷面板一键即可出售，省去逐个找入口的麻烦。</size></color>
+<color=#FFFFFF><size=17>· 材料单价的上下限由官方限价配置统一约束，既防止乱标价，也保障交易公平。</size></color>
+<color=#FFFFFF><size=17>· 挂单成功后全服频道自动推送交易广告：卖家名金色、物品名按品质染色、钻石标价蓝色，一眼就能看清好货与价格。</size></color>
+<color=#FFFFFF><size=17>· 主界面功能图标新增「交易」入口，不想翻聊天面板也能一步直达交易广场。</size></color>
+<color=#FFFF00><size=18>▶ 装备打造开放 5 连 / 10 连：</size></color>
+<color=#FFFFFF><size=17>· 打造界面新增「5 连」「10 连」按钮，一次直接打造多件，不必再反复点单抽；银两与矿石消耗会按连打件数同步显示。</size></color>
+<color=#FFFFFF><size=17>· 连打结果逐个翻牌揭示，可在结果列表里上下滑动查看，点击任意一件还能展开装备详情。</size></color>
+<color=#FFFFFF><size=17>· 结果页支持勾选不想要的装备后一次性批量分解，4 星与 4.5 星装备会二次确认，避免手滑误分解。</size></color>
+<color=#FFFFFF><size=17>· 单件打造保留原有展示动画，习惯单抽的仙友体验不变。</size></color>
+<color=#FFFF00><size=18>▶ 新增服务器「霸唱天下」：</size></color>
+<color=#FFFFFF><size=17>· 全新服务器「霸唱天下」正式开启，与现有服务器数据各自独立，欢迎新老仙友前往征战、再创传奇！</size></color>
+<color=#FFFF00><size=18>▶ Bug 修复与体验优化：</size></color>
+<color=#FFFFFF><size=17>· 修复出售材料弹框中输入框文字与框错位、占位提示跑到框外的问题，现已居中对齐。</size></color>
+<color=#FFFFFF><size=17>· 修复聊天中两行消息行距过窄、挤在一起看不清的问题，适当增大了行间距。</size></color>
+<color=#FFFFFF><size=17>· 统一交易物品名与聊天晒物名的品质染色（绿 / 紫 / 橙 / 紫红四档），5 星英雄与 5 星装备现在显示为紫红。</size></color>
+<color=#FFFFFF><size=17>· 修复未在限价配置中的材料也能挂单的问题，现在只有官方配置内的材料才可交易并受价格区间约束。</size></color>
+<color=#FFFFFF><size=17>· 修复手机端交易广场第二次打开时背景与遮罩变透明的问题，现在每次打开都有完整的压暗底。</size></color>
+<color=#FFFFFF><size=17>· 修复手机端材料出售弹框可能直接闪退的问题，输入框与边框也已分层显示。</size></color>
 <color=#87CEFA><size=18>遇到更新问题请联系：</size></color>
 <color=#FFFFFF><size=16>▶ 游戏内：祭坛-客服石碑</size></color>
 <color=#FFFFFF><size=16>▶ 官方①QQ群：1092641657</size></color>
 <color=#FFFFFF><size=16>▶ GM邮箱：chengzhixiang2023@163.com</size></color>
 <color=#FF69B4><size=18>愿仙途顺遂，游戏愉快！</size></color>
-<color=#CCCCCC><size=14>【QQ神仙依梦工作室】2026年11月12日</size></color>`
+<color=#CCCCCC><size=14>【QQ神仙依梦工作室】2026年11月29日</size></color>`
 // content = `<color=#FFFFFF><size=20>尊敬的各位仙友：</size>
 // <color=#FFA500><size=19>月满中秋，仙府同庆！《迷你神仙》中秋限定活动正式开启，全新护法【嫦娥】登场，中秋夺月副本限时开放，海量资源礼包等你来领！</size>
 
@@ -178,6 +193,7 @@ export class Loginpel extends Component {
                     this.serverList = [
                         { "id": 1, "name": "梦回西游", "url": "https://czx.yimem.com:3002/" },
                         { "id": 2, "name": "再续前缘", "url": "https://czx.yimem.com:3004/" },
+                        { "id": 3, "name": "霸唱天下", "url": "https://czx.yimem.com:3006/" },
                     ]
                     break;
                 case sys.OS.ANDROID:
@@ -185,6 +201,7 @@ export class Loginpel extends Component {
                     this.serverList = [
                         { "id": 1, "name": "梦回西游", "url": "http://czx.yimem.com:3000/" },
                         { "id": 2, "name": "再续前缘", "url": "http://czx.yimem.com:3003/" },
+                        { "id": 3, "name": "霸唱天下", "url": "http://czx.yimem.com:3007/" },
                     ]
                     break;
             }
@@ -497,7 +514,9 @@ export class Loginpel extends Component {
                             "darkSteel": userInfo.darkSteel,
                             "purpleGold": userInfo.purpleGold,
                             "crystal": userInfo.crystal,
-                            "myCode": userInfo.myCode
+                            "myCode": userInfo.myCode,
+                            "currentFormation": userInfo.currentFormation,
+                            "formationCount": userInfo.formationCount
                         },
                     }
                     for (let i = 0; i < userInfo.eqCharactersList.length; i++) {

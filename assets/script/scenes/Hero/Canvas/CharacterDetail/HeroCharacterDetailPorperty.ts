@@ -86,6 +86,9 @@ export class HeroCharacterDetailPorperty extends Component {
     async renderProperty(create: CharacterStateCreate, option?: RenderPropertyOption) {
         this.$readOnly = !!option?.readOnly
         console.log(create, 444);
+        // 炫耀入口已迁到聊天快捷面板，卡牌详情不再挂“炫耀一下”按钮（清掉历史注入残留）
+        const oldBtn = this.node.getChildByName('showoff_btn')
+        if (oldBtn) oldBtn.destroy()
 
         var cc = [
             // 1. 普通（浅灰）- 与银白背景区分开，不泛白
@@ -204,6 +207,40 @@ export class HeroCharacterDetailPorperty extends Component {
         if (levelUpNode) levelUpNode.active = this.$readOnly ? false : this.$actionDefaults.levelUp
         if (sellNode) sellNode.active = this.$readOnly ? false : this.$actionDefaults.sell
         if (stateNode) stateNode.active = this.$readOnly ? false : this.$actionDefaults.state
+        // suo 锁定按钮（与装备详情同款）：切换卡牌锁定，锁定后不可出售/强化；只读查看他人卡牌时隐藏
+        // 注意：场景里 suo 挂在 CharacterDetail 节点下、与 Property(this.node) 平级，直接 this.node.getChildByName 取不到，需回退到父节点找兄弟
+        const suoNode = this.node.getChildByName("suo") || (this.node.parent && this.node.parent.getChildByName("suo"))
+        if (suoNode) {
+            suoNode.off("click")
+            suoNode.active = !this.$readOnly
+            const suoSpr = suoNode.getComponent(Sprite)
+            if (suoSpr) suoSpr.spriteFrame = await util.bundle.load(
+                create.isSuo == 1 ? "image/ui/suo_g/spriteFrame" : "image/ui/suo_k/spriteFrame", SpriteFrame)
+            if (!this.$readOnly) {
+                suoNode.on("click", async () => {
+                    AudioMgr.inst.playOneShot("sound/other/click");
+                    const cfg = getConfig()
+                    const postData = { token: getToken(), id: create.id, userId: cfg.userData.userId };
+                    const opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(postData) };
+                    fetch(cfg.ServerUrl.url + "toggleCardSuo", opts)
+                        .then(r => r.json())
+                        .then(async data => {
+                            if (data.success == 1) {
+                                create.isSuo = data.data;
+                                // 同步缓存中同一卡牌编码的锁定态
+                                const card = cfg.userData.characters.find(c => c.id === create.id);
+                                if (card) card.isSuo = data.data;
+                                localStorage.setItem("UserConfigData", JSON.stringify(cfg));
+                                if (suoSpr) suoSpr.spriteFrame = await util.bundle.load(
+                                    data.data == 1 ? "image/ui/suo_g/spriteFrame" : "image/ui/suo_k/spriteFrame", SpriteFrame);
+                            } else {
+                                util.message.confirm({ message: data.errorMsg || "服务器异常" })
+                            }
+                        })
+                        .catch(error => console.error('toggleCardSuo error:', error));
+                });
+            }
+        }
         this.empNode.children.forEach(async (n, index) => {
             n.off("click")
             let eqCharacters = eqCharactersList.find(x => x.eqType == index && x.goIntoNum + "" == create.id)
@@ -297,14 +334,18 @@ export class HeroCharacterDetailPorperty extends Component {
         }
     }
     async render(characterQueue: EquipmentStateCreate[], itemId: string, empType: number) {
-        const holAnimationPrefab = await util.bundle.load("prefab/SelectEqCardCtrl", Prefab)
-        const holAnimationNode = instantiate(holAnimationPrefab)
-        this.node.parent.addChild(holAnimationNode)
+        // 复用已有弹层节点，避免反复打开时每次 instantiate 新实例；关闭时由 SelectEqCardCtrl 自己隐藏并回收卡节点
+        let holAnimationNode = this.node.parent.getChildByName("SelectEqCardCtrl")
+        if (!holAnimationNode || !holAnimationNode.getComponent(SelectEqCardCtrl)) {
+            const holAnimationPrefab = await util.bundle.load("prefab/SelectEqCardCtrl", Prefab)
+            holAnimationNode = instantiate(holAnimationPrefab)
+            this.node.parent.addChild(holAnimationNode)
+        }
         await holAnimationNode
             .getComponent(SelectEqCardCtrl)
             .render(characterQueue, async (c, n) => {
-                n.removeFromParent();
-                n.destroy()
+                // 选中后只隐藏不销毁：该节点要留给下次打开复用（内部 paint 重绘时会先回收旧卡）
+                n.active = false
                 this.clickFun2(c, itemId, empType)
                 return
             })
@@ -517,6 +558,10 @@ export class HeroCharacterDetailPorperty extends Component {
 
     async characteSell() {
         if (this.$readOnly) return
+        // 玩家锁定：已锁定的卡牌不可出售（后端同步拦截）
+        if (this.$state.create.isSuo == 1) {
+            return await util.message.prompt({ message: "该护法已锁定，无法出售" })
+        }
         // 是否询问
         if (this.$answerSell) {
             const result = await util.message.confirm({
@@ -554,6 +599,8 @@ export class HeroCharacterDetailPorperty extends Component {
                     let gold = map['gold'];
                     config.userData.characters = dto.characters
                     config.userData.gold = user.gold
+                    // 出售英雄可能连带解绑其穿戴装备，回填刷新后的装备列表，避免同一会话内 hero 显示残留
+                    if (user.eqCharactersList) config.userData.equipments = user.eqCharactersList
                     localStorage.setItem("UserConfigData", JSON.stringify(config))
                     AudioMgr.inst.playOneShot("sound/other/getCoin");
                     await util.message.prompt({ message: "获得金币：" + gold })

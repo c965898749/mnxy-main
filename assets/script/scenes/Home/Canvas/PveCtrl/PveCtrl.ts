@@ -1,4 +1,4 @@
-import { _decorator, Component, Label, Node, tween, v3, sp, director, Prefab, instantiate, find, Sprite, SpriteFrame, Button, Toggle } from 'cc';
+import { _decorator, Component, EditBox, Graphics, Label, Node, tween, v3, sp, director, Prefab, instantiate, find, Sprite, SpriteFrame, Button, Toggle, UITransform, Color, view, BlockInputEvents } from 'cc';
 import { L } from 'db://assets/script/common/common/Language';
 import { battleCache, BattleLogItem, getConfig, getToken, updateTiAndHuoli } from 'db://assets/script/common/config/config';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
@@ -57,12 +57,20 @@ export class PveCtrl extends Component {
     jiangliNode: Node
     num = 0;
     baoCount = 20
+    // 扫荡券“直接输入数量”用的运行时输入框（懒创建、默认隐藏）
+    $sweepEdit: EditBox = null
+    // 扫荡弹窗背后的全屏灰色遮罩（懒创建，压暗地图并挡住背景误点）
+    private $sweepMask: Node = null
     @property(Node)
     shangxianNode: Node
     @property(Toggle)
     zidong: Toggle
     start() {
         this.refresh()
+        // 点击扫荡券已选数量可直接输入数字
+        if (this.useNumNode) {
+            this.useNumNode.on(Node.EventType.TOUCH_END, this.openSweepInput, this)
+        }
     }
     onEnable() {
         if (!this.initialized) {
@@ -414,13 +422,149 @@ export class PveCtrl extends Component {
     openIntroduceBack() {
         AudioMgr.inst.playOneShot("sound/other/click");
         this.introduceBack.active = true
+        this.showSweepMask()
         this.numNode.getComponent(Label).string = this.num + ""
         this.useNumNode.getComponent(Label).string = "0"
         this.shangxianNode.getComponent(Label).string = "今日扫荡宝石：" + this.baoCount + "/20"
+        this.resetSweepInput()
     }
     closeIntroduceBack() {
         AudioMgr.inst.playOneShot("sound/other/click");
         this.introduceBack.active = false
+        this.hideSweepMask()
+        this.resetSweepInput()
+    }
+
+    // 在扫荡弹窗下层铺一层全屏半透明黑遮罩，并拦截背景点击（参照 TradeCtrl 的 dim 做法）
+    private showSweepMask() {
+        if (!this.introduceBack) return
+        const p = this.introduceBack.parent || this.node
+        if (this.$sweepMask && this.$sweepMask.isValid) {
+            this.$sweepMask.active = true
+            this.$sweepMask.setSiblingIndex(this.introduceBack.getSiblingIndex())
+            // 原生端 Graphics 在节点 disable→enable 后不会重传顶点，不重画第二次打开遮罩就是空的（同 TradeCtrl 的 dim）
+            this.drawSweepMask()
+            return
+        }
+        const vs = view.getVisibleSize()
+        const mask = new Node('sweepMask')
+        mask.parent = p
+        mask.layer = this.introduceBack.layer
+        mask.addComponent(UITransform).setContentSize(vs.width, vs.height)
+        mask.addComponent(Graphics)
+        mask.addComponent(BlockInputEvents)
+        // 插到 introduceBack 之前：渲染在弹窗下一层（弹窗仍可交互），同时遮住并拦截下方地图的点击
+        mask.setSiblingIndex(this.introduceBack.getSiblingIndex())
+        this.$sweepMask = mask
+        this.drawSweepMask()
+    }
+
+    /** 重画遮罩黑底：clear+重画会重新置上顶点的上传标记 */
+    private drawSweepMask() {
+        const mask = this.$sweepMask
+        if (!mask || !mask.isValid) return
+        const g = mask.getComponent(Graphics)
+        const ut = mask.getComponent(UITransform)
+        if (!g || !ut) return
+        g.clear()
+        g.fillColor = new Color(0, 0, 0, 150)
+        g.rect(-ut.width / 2, -ut.height / 2, ut.width, ut.height)
+        g.fill()
+    }
+    private hideSweepMask() {
+        if (this.$sweepMask && this.$sweepMask.isValid) this.$sweepMask.active = false
+    }
+
+    // 点击已选数量(useNumNode)时浮出输入框，省去一张张点 +
+    openSweepInput() {
+        const eb = this.ensureSweepEditBox()
+        if (!eb) return
+        const cur = Number(this.useNumNode.getComponent(Label).string) || 0
+        this.useNumNode.active = false
+        eb.node.active = true
+        eb.node.setSiblingIndex(9999)
+        // 占位文案走字符串属性 placeholder（placeholderLabel 已挂上，会写入其 string）
+        eb.placeholder = '最多' + (this.num > 0 ? this.num : 0)
+        eb.string = cur > 0 ? cur + '' : ''
+    }
+
+    // 输入结束：按持有扫荡券数夹紧，同步回写已选/剩余
+    commitSweepInput() {
+        if (!this.$sweepEdit || !this.$sweepEdit.node.active) return
+        const owned = Number(this.num) || 0
+        let v = Math.floor(Number(this.$sweepEdit.string))
+        if (!v || v < 0) v = 0
+        if (v > owned) v = owned
+        this.useNumNode.getComponent(Label).string = v + ''
+        // numNode(剩余) = 持有总数 - 已选，与 +/− 步进器的联动口径一致
+        this.numNode.getComponent(Label).string = (owned - v) + ''
+        this.resetSweepInput()
+    }
+
+    // 复位输入态，避免残留输入框盖住数量文本
+    resetSweepInput() {
+        if (this.useNumNode) this.useNumNode.active = true
+        if (this.$sweepEdit && this.$sweepEdit.isValid) this.$sweepEdit.node.active = false
+    }
+
+    // 懒创建与 useNumNode 重叠的数字输入框（参照商店/交易的动态 EditBox，无需改场景）
+    ensureSweepEditBox(): EditBox {
+        if (this.$sweepEdit && this.$sweepEdit.isValid) return this.$sweepEdit
+        const anchor = this.useNumNode
+        if (!anchor) return null
+        const parent = anchor.parent || this.introduceBack
+        const w = 140, h = 52
+        const n = new Node('numEdit')
+        n.parent = parent
+        n.layer = anchor.layer
+        n.setPosition(anchor.position)
+        n.addComponent(UITransform).setContentSize(w, h)
+        // 边框画在子节点上：EditBox onEnable 时引擎会往自身节点补一个 Sprite，与 Graphics 同节点就是「一个节点两个可渲染组件」，Web 只告警、移动端闪退
+        const bg = new Node('bg')
+        bg.parent = n
+        bg.layer = n.layer
+        bg.addComponent(UITransform).setContentSize(w, h)
+        const g = bg.addComponent(Graphics)
+        g.lineWidth = 2
+        g.strokeColor = new Color().fromHEX('#d89954')
+        g.roundRect(-w / 2, -h / 2, w, h, 8)
+        g.stroke()
+        // 先置为非激活再挂 EditBox：避免 addComponent 立即触发 onLoad->_init 自动创建占位/文本 Label，
+        // 否则后续对 eb.placeholder 赋值会写进引擎自动建的 Label，把占位显示成 [object Object]
+        n.active = false
+        const eb = n.addComponent(EditBox)
+        // 先不碰 inputMode/maxLength：它们的 setter 会调 _updateTextLabel/_updatePlaceholderLabel，若此时 textLabel/placeholderLabel 未挂，
+        // 引擎会自动建 TEXT_LABEL/PLACEHOLDER_LABEL 两个默认文字为 "label" 的孤儿节点且残留在子节点里。先挂好自建 Label 再设。
+        const tl = new Node('TEXT')
+        tl.parent = n
+        tl.layer = n.layer
+        tl.addComponent(UITransform).setContentSize(w - 12, h)
+        const tlab = tl.addComponent(Label)
+        tlab.fontSize = 26; tlab.lineHeight = 30
+        tlab.color = new Color().fromHEX('#ffffff')
+        tlab.horizontalAlign = Label.HorizontalAlign.CENTER
+        tlab.verticalAlign = Label.VerticalAlign.CENTER
+        tlab.string = ''  // 新建 Label 默认字符串为 'label'，必须显式置空，否则输入框会显示 label 字样
+        const ph = new Node('PH')
+        ph.parent = n
+        ph.layer = n.layer
+        ph.addComponent(UITransform).setContentSize(w - 12, h)
+        const phlab = ph.addComponent(Label)
+        phlab.fontSize = 18; phlab.lineHeight = 22
+        phlab.color = new Color().fromHEX('#8a8a8a')
+        phlab.horizontalAlign = Label.HorizontalAlign.CENTER
+        phlab.verticalAlign = Label.VerticalAlign.CENTER
+        phlab.string = '数量'
+        eb.textLabel = tlab
+        // 用 placeholderLabel 把自建占位 Label 挂给引擎（placeholder 是字符串属性，直接赋 Label 会变成 [object Object]）
+        eb.placeholderLabel = phlab
+        // Label 挂好之后再设 inputMode/maxLength，避免引擎自动建孤儿 "label" 节点
+        eb.inputMode = EditBox.InputMode.NUMERIC
+        eb.maxLength = 5
+        eb.node.on(EditBox.EventType.EDITING_DID_ENDED, this.commitSweepInput, this)
+        eb.node.on(EditBox.EventType.EDITING_RETURN, this.commitSweepInput, this)
+        this.$sweepEdit = eb
+        return eb
     }
 
     async saoDan() {

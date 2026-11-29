@@ -10,6 +10,8 @@ const { ccclass, property } = _decorator;
 
 @ccclass('EqFengjieCtrl')
 export class EqFengjieCtrl extends Component {
+    // 铸魂石（下级/中级/高级 魂力宝珠）id，禁止分解
+    static readonly NON_FENJIE_IDS: string[] = ["17000107", "17000108", "17000109"]
     @property(Node)
     congCard
     public myMap = new Map<string, number>(); // 键为字符串，值为数字
@@ -27,7 +29,12 @@ export class EqFengjieCtrl extends Component {
 
         const config = getConfig()
         this.cahracterQueue2 = []
-        this.cahracterQueue2 = config.userData.equipments.filter(e => e.isSuo != 1)
+        // 排除锁定装备、镶嵌中的宝石装备、已穿戴装备、铸魂石（后端会拒绝，提前过滤避免选了才被打回）
+        this.cahracterQueue2 = config.userData.equipments.filter(e =>
+            e.isSuo != 1
+            && (!e.gemList || e.gemList.length == 0)
+            && e.goIntoNum == 0
+            && !EqFengjieCtrl.NON_FENJIE_IDS.includes(e.id))
         ////console.log(this.cahracterQueue2)
         await this.render2(this.cahracterQueue2)
     }
@@ -73,18 +80,18 @@ export class EqFengjieCtrl extends Component {
         const config = getConfig()
         const token = getToken()
         var equipments = config.userData.equipments;
-        let cahracter4 = [];
-        this.myMap.forEach((value, key) => {
-            cahracter4 = equipments.filter(x => key == x.uuid + "" && x.star >= 4);
-        })
-        // 
-        // 是否询问
-        if (cahracter4.length > 0) {
-            const result = await util.message.confirm({
-                message: "确定使用4星以上分解装备吗?"
-            })
-            // 是否确定
-            if (result === false) return
+        const selectedEqs = equipments.filter(e => this.myMap.has(e.uuid + ""));
+        // 4星（4 <= star < 4.5）分解需要提示
+        if (selectedEqs.some(e => e.star >= 4 && e.star < 4.5)) {
+            const r1 = await util.message.confirm({ message: "已选择4星装备，确定要分解吗？" })
+            if (r1 === false) return
+        }
+        // 4.5星及以上分解需要二次确认
+        if (selectedEqs.some(e => e.star >= 4.5)) {
+            const r2 = await util.message.confirm({ message: "已选择4.5星装备，分解后不可恢复，确定继续吗？" })
+            if (r2 === false) return
+            const r3 = await util.message.confirm({ message: "请再次确认：真的要分解4.5星装备吗？" })
+            if (r3 === false) return
         }
         const postData = {
             token: token,

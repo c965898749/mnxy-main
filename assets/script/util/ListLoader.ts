@@ -1,4 +1,4 @@
-import { Component, Node, SpriteFrame } from 'cc';
+import { Component, Node, SpriteFrame, director, macro } from 'cc';
 import { util } from './util';
 
 /**
@@ -23,7 +23,7 @@ export async function loadSpriteFramesParallel(paths: Array<string | null | unde
 
 /**
  * 分帧渲染列表。调用前由调用方自行回收旧节点。
- * @param host       承载 scheduleOnce 的组件（生命周期须覆盖整个渲染过程，一般传列表脚本自身）
+ * @param host       兼容保留参数（渲染已改用 director 全局调度器，不再依赖此组件的生命周期）
  * @param contentNode 列表内容节点（作为中断令牌）
  * @param items      数据数组
  * @param buildItem  同步构建单项节点（贴图须来自预取缓存，不允许内部再 await IO）
@@ -38,16 +38,27 @@ export function renderListInChunks<T>(
 ) {
     const gen = (activeGen.get(contentNode) || 0) + 1
     activeGen.set(contentNode, gen)
+    const scheduler = director.getScheduler()
     let index = 0
-    const step = () => {
-        // 已有更新的渲染轮次开始，旧链立即终止
-        if (activeGen.get(contentNode) !== gen) return
+    // 同步渲染一个分片
+    const renderChunk = () => {
         const end = Math.min(index + chunkSize, items.length)
         for (; index < end; index++) {
             const node = buildItem(items[index], index)
             if (node) contentNode.addChild(node)
         }
-        if (index < items.length) host.scheduleOnce(step, 0)
     }
-    step()
+    const step = () => {
+        // contentNode 已销毁 / 已有更新的渲染轮次开始 → 终止并清理定时器
+        if (!contentNode || !contentNode.isValid || activeGen.get(contentNode) !== gen) {
+            scheduler.unschedule(step, contentNode)
+            return
+        }
+        renderChunk()
+        if (index >= items.length) scheduler.unschedule(step, contentNode)
+    }
+    // 首批同步渲染；未完成则用 director 全局调度器逐帧续跑（以 contentNode 为 target）。
+    // 不再依赖 host 组件的调度器，避免首屏加载阶段宿主被禁用时分帧链中途停摆。
+    renderChunk()
+    if (index < items.length) scheduler.schedule(step, contentNode, 0, macro.REPEAT_FOREVER, 0, false)
 }

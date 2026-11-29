@@ -1,9 +1,11 @@
 import { _decorator, BlockInputEvents, Button, Component, EventHandler, find, instantiate, Label, Node, Prefab, Sprite, SpriteFrame } from 'cc';
 import { CharacterStateCreate } from '../game/fight/character/CharacterState';
-import { getConfig, getToken } from '../common/config/config';
+import { battleCache, BattleLogItem, getConfig, getToken, updateTiAndHuoli } from '../common/config/config';
 import { util } from '../util/util';
 import { AudioMgr } from '../util/resource/AudioMgr';
 import { HeroCharacterDetail } from '../scenes/Hero/Canvas/HeroCharacterDetail';
+import { FightMap } from '../scenes/Fight/Canvas/FightMap';
+import { HomeCanvas } from '../scenes/Home/HomeCanvas';
 const { ccclass } = _decorator;
 
 // otherTeamInfo 接口返回体
@@ -32,7 +34,7 @@ export type DzDetailOption = {
 /**
  * 对方战队信息面板（prefab/dzDetail）
  * team/card/header_qitiandashen 放对方上阵卡头像，点头像看卡牌详情；
- * zhanli 显示双方战力比较；sure 关闭面板
+ * zhanli 显示双方战力比较；sure 关闭面板；jieban 发结伴申请，tiaozhan 发起竞技场挑战
  */
 @ccclass('DzDetailCtrl')
 export class DzDetailCtrl extends Component {
@@ -89,6 +91,7 @@ export class DzDetailCtrl extends Component {
         this.renderTeam()
         this.renderZhanli()
         this.bindSure()
+        this.bindActionButtons()
         if (!info.characters || info.characters.length === 0) {
             // 对方本周没报名这一级擂台时会是一张白板，给句准话比让玩家对着空板猜强
             util.message.prompt({ message: this.arenaLevel() > 0 ? "对方本周未报名该擂台" : "对方暂无上阵战队" })
@@ -176,6 +179,135 @@ export class DzDetailCtrl extends Component {
         if (!sure) return
         sure.off(Node.EventType.TOUCH_END)
         sure.on(Node.EventType.TOUCH_END, this.close, this)
+    }
+
+    /**
+     * jieban/tiaozhan 两个操作按钮：
+     * 跨服入口看的是别服玩家，好友申请只在本服流转、battle 按本服 userId 取队，按钮直接隐藏；
+     * 对方没有可战阵容时挑战也隐藏，避免点了必败给占位怪
+     */
+    private bindActionButtons() {
+        const crossServer = !!this.$option?.server
+        const noTeam = !this.$target.characters || this.$target.characters.length === 0
+        const jieban = this.node.getChildByName('jieban')
+        if (jieban) {
+            jieban.off('click')
+            jieban.active = !crossServer
+            if (!crossServer) jieban.on('click', () => this.clickJiebanFun())
+        }
+        const tiaozhan = this.node.getChildByName('tiaozhan')
+        if (tiaozhan) {
+            tiaozhan.off('click')
+            tiaozhan.active = !crossServer && !noTeam
+            if (tiaozhan.active) tiaozhan.on('click', () => this.clickTiaozhanFun())
+        }
+    }
+
+    /** 加好友（结伴）：与好友面板手动输 ID 走同一个 invitationSend，重复结伴/上限由后端拦截 */
+    private clickJiebanFun() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        const config = getConfig()
+        const postData = {
+            token: getToken(),
+            // 后端约定：id=发起人（我），userId=对方
+            userId: this.$target.userId + '',
+            id: config.userData.userId
+        };
+        const options = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(postData),
+        };
+        fetch(config.ServerUrl.url + "invitationSend", options)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(data => {
+                // 成功时后端也把“结伴中”放在 errorMsg 返回，统一透出即可
+                util.message.confirm({ message: data.errorMsg || (data.success == '1' ? "结伴中" : "服务器异常") })
+            })
+            .catch(error => {
+                console.error('There was a problem with the fetch operation:', error);
+            });
+    }
+
+    /**
+     * 挑战对面：走排行榜同款 battle（竞技场口径），打的是双方当前上阵队；
+     * 擂台入口看的报名阵容不参与，后端自己校验活力，本地预扣只图即时反馈
+     */
+    private async clickTiaozhanFun() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        const config = getConfig()
+        const huoli = this.getLeaveHuoliEnergy();
+        if (huoli - 10 < 0) {
+            return await util.message.prompt({ message: "活力不足" })
+        }
+        this.setLeaveHuoliEnergy(huoli - 10)
+        const postData = {
+            token: getToken(),
+            userId: this.$target.userId + '',
+            id: config.userData.userId
+        };
+        const options = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(postData),
+        };
+        fetch(config.ServerUrl.url + "battle", options)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(async data => {
+                if (data.success == '1') {
+                    const map = data.data;
+                    const user = map['user'];
+                    const battle = map['battle'];
+                    const saveItem: BattleLogItem = {
+                        battleId: battle.id,
+                        saveTime: Date.now(),
+                        battleData: battle.json
+                    };
+                    battleCache.saveBattleItem(saveItem);
+                    // 以后端回写的最新活力为准，覆盖预扣值
+                    updateTiAndHuoli(user);
+                    const parent = this.node.parent
+                    // 先收面板：留着既挡战报，对方胜场又已变，板上的数据全是旧的
+                    this.node.destroy()
+                    const holAnimationPrefab = await util.bundle.load("prefab/FightMap", Prefab)
+                    const holAnimationNode = instantiate(holAnimationPrefab)
+                    parent.addChild(holAnimationNode)
+                    await holAnimationNode
+                        .getComponent(FightMap)
+                        .render(battle.id, null, null)
+                    find('Canvas').getComponent(HomeCanvas).audioSource.pause()
+                    parent.getChildByName("FightMap").active = true
+                } else {
+                    // 后端没扣活力，把预扣的还回去
+                    this.setLeaveHuoliEnergy(huoli)
+                    util.message.confirm({ message: data.errorMsg || "服务器异常" })
+                }
+            })
+            .catch(error => {
+                this.setLeaveHuoliEnergy(huoli)
+                console.error('There was a problem with the fetch operation:', error);
+            });
+    }
+
+    // 活力缓存键与排行榜竞技共用同一份本地值
+    private getLeaveHuoliEnergy() {
+        const str = localStorage.getItem('Leave_EnergyHuoliNumber2');
+        if (str) return parseInt(str);
+        return 0;
+    }
+
+    private setLeaveHuoliEnergy(i: number) {
+        localStorage.setItem('Leave_EnergyHuoliNumber2', i + "");
     }
 
     private close() {

@@ -1,4 +1,4 @@
-import { _decorator, Button, Component, Label, Node } from 'cc';
+import { _decorator, Button, Component, EditBox, Label, Node } from 'cc';
 import { AudioMgr } from 'db://assets/script/util/resource/AudioMgr';
 const { ccclass, property } = _decorator;
 
@@ -94,8 +94,15 @@ export class introduceBack extends Component {
         AudioMgr.inst.playOneShot("sound/other/commonLevelUp");
         playerItemCount += 1
         this.playerItemCount.getComponent(Label).string = playerItemCount.toString()
-        var playerItemCount = Number(this.playerItemCount.getComponent(Label).string)
-        // this.ShopCtrl.byNum=playerItemCount
+        // 处于点 shuru 的直接输入态时，同步 numEdit 显示值，避免提交时覆盖加减结果
+        this.syncNumEdit(playerItemCount)
+    }
+
+    syncNumEdit(value: number) {
+        const editNode = this.playerItemCount.parent?.getChildByName("numEdit")
+        if (editNode && editNode.active) {
+            editNode.getComponent(EditBox).string = value.toString()
+        }
     }
 }
 

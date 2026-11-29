@@ -61,7 +61,7 @@ export class FightSuccessRewds extends Component {
                     const meta = CharacterEnum[content.itemId]
                     this.rewards.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =
                         await util.bundle.load('game/texture/frames/hero/Header/' + content.itemId + '/spriteFrame', SpriteFrame)
-                    this.rewards.children[i].getChildByName("Label").getComponent(Label).string = meta.name
+                    this.rewards.children[i].getChildByName("Label").getComponent(Label).string = meta ? meta.name : content.itemName
                 } else if ("6" == content.rewardType) {
                     //材料
                     this.rewards.children[i].getChildByName("hero").getComponent(Sprite).spriteFrame =

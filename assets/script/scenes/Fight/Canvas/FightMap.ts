@@ -1,4 +1,4 @@
-import { _decorator, Component, director, Font, instantiate, Label, math, Node, NodeEventType, Event, sp, Prefab, Sprite, SpriteFrame, tween, Vec3, AudioClip, AudioSource, ProgressBar, UITransform, Vec2, Color } from 'cc';
+import { _decorator, Component, director, Font, instantiate, Label, math, Node, NodeEventType, Event, sp, Prefab, Sprite, SpriteFrame, tween, Tween, Vec3, AudioClip, AudioSource, ProgressBar, UITransform, Vec2, Color } from 'cc';
 import { util } from '../../../util/util';
 import { HolCharacter } from '../../../prefab/HolCharacter';
 import { CharacterStateCreate } from '../../../game/fight/character/CharacterState';
@@ -16,7 +16,7 @@ const { ccclass, property } = _decorator;
 enum Style { 纯色描边, 透明衰减, 明暗衰减 }
 
 // 效果类型常量
-const CONTINUOUS_EFFECTS = ["POISON", "SILENCE", "HEAL_DOWN", "STUN", "FIXED_SOUL", "XULI1", "XULI2", "XULI3", "XULI4", "XULI5", "XULIMAN", "PHYSICAL_BARRIER", "MAGIC_BARRIER"];
+const CONTINUOUS_EFFECTS = ["POISON", "SILENCE", "HEAL_DOWN", "STUN", "FIXED_SOUL", "XULI1", "XULI2", "XULI3", "XULI4", "XULI5", "XULI6", "XULI7", "XULI8", "XULI9", "XULI10", "XULIMAN", "PHYSICAL_BARRIER", "MAGIC_BARRIER", "chaofen"];
 const BUFF_UP_TYPES = ['ATTACK_UP', 'ATTACK_UP_PRET', 'ATTACK_RESIST_BOOST', 'ATTACK_RESIST_BOOST_PRET',
     'FIRE_BOOST', 'FIRE_BOOST_PRET', 'FIRE_RESIST_BOOST', 'FIRE_RESIST_BOOST_PRET',
     'POISON_BOOST', 'POISON_BOOST_PRET', 'POISON_RESIST_BOOST', 'POISON_RESIST_BOOST_PRET',
@@ -62,15 +62,19 @@ export class FightMap extends Component {
     onAutoExploreNext: () => void = null
     private timeScale: number = 1
     initialized = false;
-    effectTypes = ["XULI1", "XULI2", "XULI3", "XULI4", "XULI5", "XULIMAN"];
+    effectTypes = ["XULI1", "XULI2", "XULI3", "XULI4", "XULI5", "XULI6", "XULI7", "XULI8", "XULI9", "XULI10", "XULIMAN"];
     // 场下物理/法术护盾重叠处理：护盾存量映射(判定是否存在与驱动交替)、交替相位与调度标记
     private physicalShieldMap: Map<string, number> = new Map()
     private magicShieldMap: Map<string, number> = new Map()
+    // 至尊宝·叽叽歪歪嘲讽：单位是否处于 chaofen 循环动画显示中（驱动场下 buff / 场上角色两处节点的挂/摘，登场/换位时据此同步）
+    private tauntActiveMap: Map<string, boolean> = new Map()
     private barrierPhasePhysical: boolean = true
     private barrierAltScheduled: boolean = false
     L1 = null;
     R1 = null;
     timer = 0
+    // 最近一条单体伤害日志的被击单位 id：吸血(DRAIN)日志的 source=target=吸取者自身，飞行的“受害方”起点取自闭环内的上一条伤害日志
+    private lastDamageVictimId: string = null
 
     async start() {
         const config = getConfig()
@@ -84,11 +88,14 @@ export class FightMap extends Component {
     async update(deltaTime: number) {
         if (this.timer >= 500) this.SkipFight.active = true
         this.timer++
+        this.updateSwordLayers()
     }
 
     async render(fightId, rewards, levelUp) {
         this.actionAwaitQueue = [];
+        this.lastDamageVictimId = null;
         this.isOverFight = false;
+        this.clearAllSwordFloaters();
         this.rewards = rewards
         this.levelUp = levelUp
         const holPreLoad = this.node.getChildByName("HolPreLoad").getComponent(HolPreLoad)
@@ -115,36 +122,42 @@ export class FightMap extends Component {
             this.L1 = campA
             this.R1 = campB
             for (var i = 0; i < campA.length; i++) {
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("header").getComponent(Sprite).spriteFrame =
+                // 场下阵容栏每侧固定 5 个站位，护法/特殊单位的 goIntoNum 可能越界(>5)，取不到站位节点就跳过其小头像，不能让整场战斗加载崩掉
+                const slotA = this.getTeamSlot(0, campA[i].goIntoNum)
+                if (!slotA) continue
+                slotA.getChildByName("header").getComponent(Sprite).spriteFrame =
                     await util.bundle.load(`game/texture/frames/hero/Header/${campA[i].id}/spriteFrame`, SpriteFrame)
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("id").getComponent(Label).string = campA[i].uuid
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("my_hp").active = true
+                slotA.getChildByName("id").getComponent(Label).string = campA[i].uuid
+                slotA.getChildByName("my_hp").active = true
                 // 开战当前血量：普通单位 hp=maxHp（满血），世界BOSS hp=initHp（当日血池按倍率扣减），避免进场初始化血条恒显满血
                 const curHpA = (campA[i].hp != null && campA[i].hp > 0) ? campA[i].hp : campA[i].maxHp
                 let progress = curHpA / campA[i].maxHp
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("my_hp").getComponent(ProgressBar).progress = progress
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("my_hp").getChildByName("user_li_count").getComponent(Label).string = curHpA + "/" + campA[i].maxHp
+                slotA.getChildByName("my_hp").getComponent(ProgressBar).progress = progress
+                slotA.getChildByName("my_hp").getChildByName("user_li_count").getComponent(Label).string = curHpA + "/" + campA[i].maxHp
                 let create = campA[i]
-                this.tiem.children[0].children[campA[i].goIntoNum - 1].getChildByName("header").on("click", () => this.clickFun(create))
+                slotA.getChildByName("header").on("click", () => this.clickFun(create))
             }
             for (var i = 0; i < campB.length; i++) {
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("header").getComponent(Sprite).spriteFrame =
+                const slotB = this.getTeamSlot(1, campB[i].goIntoNum)
+                if (!slotB) continue
+                slotB.getChildByName("header").getComponent(Sprite).spriteFrame =
                     await util.bundle.load(`game/texture/frames/hero/Header/${campB[i].id}/spriteFrame`, SpriteFrame)
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("id").getComponent(Label).string = campB[i].uuid
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("my_hp").active = true
+                slotB.getChildByName("id").getComponent(Label).string = campB[i].uuid
+                slotB.getChildByName("my_hp").active = true
                 // 开战当前血量：普通单位 hp=maxHp（满血），世界BOSS hp=initHp（当日血池按倍率扣减），避免进场初始化血条恒显满血
                 const curHpB = (campB[i].hp != null && campB[i].hp > 0) ? campB[i].hp : campB[i].maxHp
                 let progress = curHpB / campB[i].maxHp
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("my_hp").getComponent(ProgressBar).progress = progress
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("my_hp").getChildByName("user_li_count").getComponent(Label).string = curHpB + "/" + campB[i].maxHp
+                slotB.getChildByName("my_hp").getComponent(ProgressBar).progress = progress
+                slotB.getChildByName("my_hp").getChildByName("user_li_count").getComponent(Label).string = curHpB + "/" + campB[i].maxHp
                 let create = campB[i]
-                this.tiem.children[1].children[campB[i].goIntoNum - 1].getChildByName("header").on("click", () => this.clickFun(create))
+                slotB.getChildByName("header").on("click", () => this.clickFun(create))
             }
         } catch (err: any) {
+            // 拉不到战报时给观看方明确提示；之前只写 console，别人播聊天分享的录像只会看到一个空战场以为没反应
             switch (err.message) {
-                case "TOKEN_EXPIRED": console.log("登录已失效，请重新登录"); break;
-                case "BATTLE_RECORD_EXPIRED": console.log("该战斗记录已过期（仅保留7天）"); break;
-                default: console.error("获取战斗失败", err);
+                case "TOKEN_EXPIRED": util.message.prompt({ message: "登录已失效，请重新登录后再看录像" }); break;
+                case "BATTLE_RECORD_EXPIRED": util.message.prompt({ message: "该战斗记录已过期或不存在" }); break;
+                default: util.message.prompt({ message: "录像加载失败" }); console.error("获取战斗失败", err);
             }
         }
         holPreLoad.listenComplete(async () => {
@@ -157,6 +170,13 @@ export class FightMap extends Component {
     }
 
     // ========== 工具方法 ==========
+    /** 场下阵容栏每侧固定 5 个站位，goIntoNum 越界（护法/特殊单位如站位 6、7 及更大值）时返回 null，交由调用方跳过，避免整场战斗加载崩溃 */
+    private getTeamSlot(campIndex: number, goIntoNum: number): Node {
+        const camp = this.tiem && this.tiem.children[campIndex]
+        const slots = camp && camp.children
+        if (!slots) return null
+        return slots[goIntoNum - 1] || null
+    }
     setTimeScale(e: Event) {
         this.timeScale++
         if (this.timeScale > 3) this.timeScale = 1
@@ -187,7 +207,15 @@ export class FightMap extends Component {
 
     // ========== HP 更新 ==========
     updateHpOnField(unitId, hpAfter, hpBefore) {
-        const hpNode = this.Hp.children[this.isLeft(unitId) ? 0 : 1]
+        const isLeft = this.isLeft(unitId)
+        // 场上大血条是该侧共用的单节点，只有"当前真正站在场上的那个单位"有权写它：
+        //   战报里会出现已死未离场/已离场未登场的单位仍以 fieldStatus=true 上报（如真武大帝·绝地反击打到旧单位），
+        //   一旦让它写共享血条，场上单位的血量就被串成别人的数值。以场上节点的 id 标签为准校验，不匹配就跳过
+        //   （场下小图标仍由 updateHpOffField 正常刷新，不会丢数值）
+        const charNode = this.Character.children[isLeft ? 0 : 1]
+        const idLabel = charNode?.getChildByName("id")?.getComponent(Label)
+        if (idLabel && idLabel.string && idLabel.string !== unitId) return
+        const hpNode = this.Hp.children[isLeft ? 0 : 1]
         hpNode.getComponent(ProgressBar).progress = hpAfter / hpBefore
         hpNode.getChildByName("user_li_count").getComponent(Label).string = hpAfter + "/" + hpBefore
     }
@@ -200,6 +228,8 @@ export class FightMap extends Component {
         const label = item.getChildByName("my_hp").getChildByName("user_li_count")
         if (label) label.getComponent(Label).string = hpAfter + "/" + hpBefore
     }
+    /** @deprecated 血条串位的根源：它不看单位是否真在场上，无条件写该侧共享的场上大血条。
+     *  战报回放一律按 fieldStatus 分流：`if (fp.xxxFieldStatus) updateHpOnField(...); updateHpOffField(...)`。*/
     updateHpBoth(unitId, hpAfter, hpBefore) {
         this.updateHpOnField(unitId, hpAfter, hpBefore)
         this.updateHpOffField(unitId, hpAfter, hpBefore)
@@ -214,6 +244,114 @@ export class FightMap extends Component {
     async showBuffString(changXiaNode, isBuff: boolean, text: string) {
         const color = isBuff ? new math.Color(0, 255, 0) : new math.Color(255, 0, 0)
         await this.showString(1, changXiaNode, color, text)
+    }
+
+    // ========== 指向性飞行特效（吸取/转移/反弹/承受类数值流技能） ==========
+    // 六种样式按“数值流向/行为”区分飞行体色调；HolFly.prefab 底图为白色，直接用 sprite color 染色复用同一预制体
+    private static readonly FLY_STYLE_COLOR: Record<string, math.Color> = {
+        absorb: new math.Color(186, 85, 255, 255),    // 吸取：被吸取者 → 吸取者（紫色能量）
+        transfer: new math.Color(255, 150, 90, 255),  // 转移伤害：原承伤者 → 转移目标（橙色伤害线）
+        reflect: new math.Color(120, 200, 255, 255),  // 反弹伤害：反弹者 → 攻击者（蓝色回弹）
+        endure: new math.Color(236, 200, 90, 255),    // 承受伤害：被保护者 → 承受者（金色引带）
+        attack: new math.Color(255, 80, 80, 255),     // 场下单位发起的攻击：场下图标 → 目标（红色能量弹）
+        taunt: new math.Color(255, 90, 180, 255),     // 嘲讽投放：嘲讽者 → 被吸引的敌方全体（玫红挑衅弹）
+    }
+    // 敌方全部存活单位 id（群体技能飞行轨迹用）：场下图标列覆盖本方全部英雄（在场单位同样有图标），按 id 前缀分营、跳过带死亡标记的
+    private getAliveEnemyIds(srcId: string): string[] {
+        const ids: string[] = []
+        if (!srcId || !this.tiem) return ids
+        const mine = this.isLeft(srcId)
+        for (const group of this.tiem.children) {
+            if (!group || !group.children) continue
+            for (const item of group.children) {
+                const label = item.getChildByName("id")?.getComponent(Label)
+                const id = label ? label.string : ''
+                if (!id || this.isLeft(id) === mine) continue
+                if (item.getChildByName("dead")?.active) continue
+                if (ids.indexOf(id) === -1) ids.push(id)
+            }
+        }
+        return ids
+    }
+    // 飞行锚点解析：按 fieldStatus 优先取对应容器节点（场上大头像/场下小图标），取不到再回退另一个；
+    // 场上角色冲刺时用 moveNodeToPosition 位移是动态的，坐标在起飞瞬间快照，途中换位/死亡不影响本次飞行
+    private getFlyAnchorNode(unitId: string, fieldStatus?: boolean): Node {
+        const charNode = this.getCharacterById(unitId)
+        const itemNode = this.getChracterChangXiaById(unitId)
+        if (fieldStatus === false) return itemNode || charNode
+        return charNode || itemNode
+    }
+    /**
+     * 从 fromUnitId 飞向 toUnitId 的指向性动画（吸取/转移/反弹/承受类技能通用）
+     * 跨容器实现：世界坐标换算(convertToWorldSpaceAR→convertToNodeSpaceAR) + tween，
+     * 不能走 util.sundry.moveNodeToPosition（那是同容器局部坐标的位移工具）；
+     * 节点/预制体缺失时静默跳过，绝不抛异常中断战报播放
+     */
+    async playFlyEffect(fromUnitId: string, toUnitId: string, style: string,
+        fromFieldStatus?: boolean, toFieldStatus?: boolean, curve: boolean = false) {
+        if (!fromUnitId || !toUnitId || fromUnitId === toUnitId || this.isOverFight) return
+        const fromNode = this.getFlyAnchorNode(fromUnitId, fromFieldStatus)
+        const toNode = this.getFlyAnchorNode(toUnitId, toFieldStatus)
+        if (!fromNode || !toNode || fromNode === toNode) return
+        let flyNode: Node = null
+        try {
+            const pool = util.resource.getNodePool(await util.bundle.load("prefab/HolFly", Prefab))
+            flyNode = pool.get()
+            const rootUt = this.node.getComponent(UITransform)
+            const fromPos = rootUt.convertToNodeSpaceAR(fromNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+            const toPos = rootUt.convertToNodeSpaceAR(toNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+            const spr = flyNode.getComponent(Sprite)
+            if (spr) spr.color = FightMap.FLY_STYLE_COLOR[style] || FightMap.FLY_STYLE_COLOR.transfer
+            flyNode.active = true
+            this.node.addChild(flyNode)
+            flyNode.setSiblingIndex(9999) // 飞行体置顶：盖在场上角色与场下图标之上
+            flyNode.setPosition(fromPos)
+            flyNode.setScale(toPos.x < fromPos.x ? -1 : 1, 1, 1) // 底图默认朝右，向左飞时水平镜像
+            const duration = Math.max(0.15, 0.4 / this.timeScale) // 最快 x3 档也保留 0.15s 可辨识度
+            if (curve) {
+                // 抛物线弧道（群体飞行用）：水平线性插值 + 垂直先升后降的弓形偏移，峰值在航程中点；
+                //   弧度随距离自适应（60~160px），多条同时起飞时弧线族更可辨
+                const arcH = Math.min(160, Math.max(60, Vec3.distance(fromPos, toPos) * 0.3))
+                const st = { t: 0 }
+                await new Promise<void>(res => {
+                    tween(st).to(duration, { t: 1 }, {
+                        onUpdate: () => {
+                            const t = st.t
+                            const x = fromPos.x + (toPos.x - fromPos.x) * t
+                            const y = fromPos.y + (toPos.y - fromPos.y) * t + arcH * 4 * t * (1 - t)
+                            flyNode.setPosition(x, y)
+                        }
+                    }).call(() => res()).start()
+                })
+            } else {
+                await new Promise<void>(res => {
+                    tween(flyNode).to(duration, { position: toPos }, { easing: 'quadIn' }).call(() => res()).start()
+                })
+            }
+            pool.put(flyNode)
+        } catch (e) {
+            if (flyNode && flyNode.isValid) flyNode.destroy()
+        }
+    }
+    // 指向性飞行路由表：按后端日志语义（extraDesc 文案/effectType）判定飞行方向与样式，
+    // 不写死 DB 技能名（与复活类按“复活”前缀匹配的约定一致）；苍龙吸水/返璞归真/免疫致命走各自 handler 内的专用接入
+    private resolveFlyRoute(fp): Array<{ from: string, to: string, style: string, fromFs?: boolean, toFs?: boolean }> {
+        const desc = String(fp.extraDesc || '')
+        const src = fp.sourceUnitId, tgt = fp.targetUnitId
+        // 吸血类(DRAIN)：eqHeal 日志两端都是吸取者自身，起点取最近一次伤害日志的受害者，表达“生命从敌人流回自己”
+        if (fp.effectType == 'DRAIN') {
+            const victim = this.lastDamageVictimId
+            return (victim && victim != src) ? [{ from: victim, to: src, style: 'absorb', toFs: fp.sourceFieldStatus }] : null
+        }
+        if (src && tgt && src != tgt) {
+            // 反弹/转移/分担类日志均为“承受者(source) → 承受新伤害者(target)”，与飞行方向一致
+            if (desc.indexOf('反弹') != -1) return [{ from: src, to: tgt, style: 'reflect', fromFs: fp.sourceFieldStatus, toFs: fp.targetFieldStatus }]
+            if (desc.indexOf('转移') != -1) return [{ from: src, to: tgt, style: 'transfer', fromFs: fp.sourceFieldStatus, toFs: fp.targetFieldStatus }]
+            if (desc.indexOf('分担') != -1) return [{ from: src, to: tgt, style: 'endure', fromFs: fp.sourceFieldStatus, toFs: fp.targetFieldStatus }]
+            // 抽取生命上限/吞噬增益：数值从 target 流向 source，飞行方向与日志两端相反
+            if (desc.indexOf('抽取') != -1 || desc.indexOf('吞噬') != -1) return [{ from: tgt, to: src, style: 'absorb', fromFs: fp.targetFieldStatus, toFs: fp.sourceFieldStatus }]
+        }
+        return null
     }
     // 应龙逆鳞阈值→简称（场下图标飘字用，仅本次新跨越的阈值才提示）
     private static readonly YINJI_TIERS: Array<[number, string]> = [
@@ -469,13 +607,19 @@ export class FightMap extends Component {
     }
 
     // ========== 音效 ==========
+    // effectType → 音效资源名：结界类（PHYSICAL_BARRIER/MAGIC_BARRIER）resources 下没有同名音效文件，
+    //   直接拼 "sound/fight/skill/{effectType}" 会报 Bundle doesn't contain，暂统一用 HEAL 兜底（与乌江之殇既有约定一致）
+    private effectSoundName(effectType: string): string {
+        if (effectType == 'PHYSICAL_BARRIER' || effectType == 'MAGIC_BARRIER') return 'HEAL'
+        return effectType
+    }
     playEffectSound(effectType: string) {
         if (this.isBuffUpEffect(effectType)) { AudioMgr.inst.playOneShot("sound/fight/skill/HP_UP"); return; }
         if (this.isDebuffDownEffect(effectType)) { AudioMgr.inst.playOneShot("sound/fight/skill/MAX_HP_DOWN"); return; }
         if (this.effectTypes.indexOf(effectType) !== -1) { AudioMgr.inst.playOneShot("sound/fight/skill/XULI"); return; }
         if (effectType == 'XU_HEAL') { AudioMgr.inst.playOneShot("sound/fight/skill/HEAL"); return; }
         if (effectType == 'CRIT_UP' || effectType == 'CRIT_UP_PRET') { AudioMgr.inst.playOneShot("sound/fight/skill/ATTACK_UP"); return; }
-        AudioMgr.inst.playOneShot("sound/fight/skill/" + effectType);
+        AudioMgr.inst.playOneShot("sound/fight/skill/" + this.effectSoundName(effectType));
     }
 
     // ========== 战斗主循环 ==========
@@ -493,15 +637,81 @@ export class FightMap extends Component {
             if (this.isOverFight) break;
             let fp = this.fightProcess[i]
             this.currentRound = fp.round
-            switch (fp.eventType) {
-                case "ROUND_START": break;
-                case "UNIT_ENTER": await this.handleUnitEnter(fp, cc); break;
-                case "POISON": await this.handlePoison(fp); break;
-                case "NORMAL_ATTACK": await this.handleNormalAttack(fp); break;
-                case "UNIT_DEATH": await this.handleUnitDeath(fp); break;
-                case "BATTLE_END": i = this.fightProcess.length; break;
-                case "BUFF_END": await this.handleBuffEnd(fp); break;
-                default: await this.handleSkillEvent(fp); break;
+            // 单条日志的表现异常不能拖垮整场回放：以前没有兜底，任何一个 handler 抛错都会让 for 循环退出，
+            //   之后的日志（包括 UNIT_DEATH/UNIT_ENTER）全部不再播放，看上去就是“人其实已经死了但没有任何死亡表现”。
+            //   这里记一条 warn 后跳过该条，继续回放后面的内容
+            try {
+                switch (fp.eventType) {
+                    case "ROUND_START": break;
+                    case "UNIT_ENTER": await this.handleUnitEnter(fp, cc); break;
+                    case "POISON": await this.handlePoison(fp); break;
+                    case "NORMAL_ATTACK": await this.handleNormalAttack(fp); break;
+                    case "UNIT_DEATH": await this.handleUnitDeath(fp); break;
+                    case "BATTLE_END": i = this.fightProcess.length; break;
+                    case "BUFF_END": await this.handleBuffEnd(fp); break;
+                    case "万剑归宗": case "剑来": {
+                        // 一次攻击的全部仙剑日志为“同 source 的整段”（后端 swordVolley94 连发）；
+                        //   段内若因齐射击杀目标而内联 UNIT_DEATH，吸收这些“途中击杀”死亡一并处理，避免悬浮剑段被截断
+                        let j = i
+                        const src = fp.sourceUnitId
+                        const volley = []
+                        const deaths = []
+                        while (j < this.fightProcess.length) {
+                            const f = this.fightProcess[j]
+                            if ((f.eventType == '万剑归宗' || f.eventType == '剑来') && f.sourceUnitId == src) { volley.push(f); j++; continue }
+                            // 吸血剑逐把回血日志：挂到最近一把剑上（命中该剑后立即播回血），不计入 volley 剑数
+                            if (f.eventType == '吸血' && f.sourceUnitId == src && volley.length > 0) { volley[volley.length - 1]._healLog = f; j++; continue }
+                            // 途中击杀：死亡日志后仍属于本次齐射（紧跟吸血回血或还有仙剑）则吸收；纯末尾击杀留给主循环正常处理
+                            if (f.eventType == 'UNIT_DEATH') {
+                                let absorb = false
+                                for (let m = j + 1; m < this.fightProcess.length; m++) {
+                                    const g = this.fightProcess[m]
+                                    if (g.eventType == '吸血' && g.sourceUnitId == src) { absorb = true; break }
+                                    if ((g.eventType == '万剑归宗' || g.eventType == '剑来') && g.sourceUnitId == src) { absorb = true; break }
+                                    if (g.eventType == 'UNIT_DEATH') continue
+                                    break
+                                }
+                                if (absorb) { deaths.push(f); j++; continue }
+                            }
+                            break
+                        }
+                        await this.handleSwordVolley(volley, deaths)
+                        i = j - 1
+                        break
+                    }
+                    case "剑舞": {
+                        // 至尊宝·剑舞：整段连击必须当成一个连续的“溜溜球”动作（场上→场下图标→场上…最后回位），
+                        //   因此把同源连续剑舞日志一次性收集完再交给 handleJianWuVolley；段内击杀的 UNIT_DEATH 一并吸收
+                        let j = i
+                        const src = fp.sourceUnitId
+                        const run = []
+                        const deaths = []
+                        while (j < this.fightProcess.length) {
+                            const f = this.fightProcess[j]
+                            if (f.eventType == '剑舞' && f.sourceUnitId == src) { run.push(f); j++; continue }
+                            // 嗜血等逐击回血：挂到最近一段剑舞上（撞击后立即播回血），不计入滚动段数
+                            if (f.eventType == '吸血' && f.sourceUnitId == src && run.length > 0) { run[run.length - 1]._healLog = f; j++; continue }
+                            // 途中击杀：死亡日志后仍有本次剑舞则吸收，纯末尾击杀留给主循环正常处理
+                            if (f.eventType == 'UNIT_DEATH') {
+                                let absorb = false
+                                for (let m = j + 1; m < this.fightProcess.length; m++) {
+                                    const g = this.fightProcess[m]
+                                    if (g.eventType == '剑舞' && g.sourceUnitId == src) { absorb = true; break }
+                                    if (g.eventType == 'UNIT_DEATH') continue
+                                    break
+                                }
+                                if (absorb) { deaths.push(f); j++; continue }
+                            }
+                            break
+                        }
+                        await this.handleJianWuVolley(run, deaths)
+                        i = j - 1
+                        break
+                    }
+                    default: await this.handleSkillEvent(fp); break;
+                }
+            } catch (e) {
+                console.warn(`[FightMap] 战报日志回放异常，已跳过第 ${i} 条(${fp.eventType})`, e)
             }
         }
         return this.result
@@ -549,6 +759,9 @@ export class FightMap extends Component {
         // 登场时同步场下的蓄力和护盾动画到场上
         const enterItemNode = this.getChracterChangXiaById(fp.sourceUnitId)
         if (enterItemNode) {
+            // 登场即存活：复活单位可能先在场下待补位（该侧场上格被存活队友占着），此时它的场下图标仍带着死亡标记，登场时必须清掉
+            const enterDeadNode = enterItemNode.getChildByName("dead")
+            if (enterDeadNode) enterDeadNode.active = false
             const buffParent = enterItemNode.getChildByName("buff")
             if (buffParent) {
                 // 护盾：登场时把该单位场下期间获得的护盾同步到场上（以护盾映射为准，不读节点 active，避免受交替显隐影响），随后套用交替相位
@@ -577,6 +790,11 @@ export class FightMap extends Component {
                             onEffect.getComponent(sp.Skeleton).setAnimation(0, "animation", true)
                         }
                     }
+                }
+                // 嘲讽：登场时若仍在嘲讽窗口内（tauntActiveMap），把场下 chaofen 循环动画同步到场上角色节点
+                if (this.tauntActiveMap.get(fp.sourceUnitId)) {
+                    const onTaunt = characterNode.getChildByName("chaofen")
+                    if (onTaunt) { onTaunt.active = true; onTaunt.getComponent(sp.Skeleton)?.setAnimation(0, "animation", true) }
                 }
             }
         }
@@ -628,6 +846,16 @@ export class FightMap extends Component {
                 targetPosition: { x: this.isLeft(fp.sourceUnitId) ? 90 : -90, y: 0 }, moveCurve: true, moveTimeScale: this.timeScale
             })
         }
+        // 紫霞·反击（含“反诘”类追加反击）：后端把这条追加普攻日志的 extraDesc 标记为“反击”，
+        //   前端据此在释放方身上飘“反击”字，起手音效用 chuanyun_grial（命中受击音与普通普攻一致，保持不变）
+        if (fp.extraDesc == '反击') {
+            AudioMgr.inst.playOneShot("sound/fight/skill/chuanyun_grial")
+            const srcNode = characterNode || this.getChracterChangXiaById(fp.sourceUnitId)
+            if (srcNode) await this.showString(1, srcNode, new math.Color(236, 163, 61, 255), '反击')
+        }
+        // 场下单位普攻/反击（含紫霞在场下出手的反击）：没有冲刺位移，粒子从场下图标飞向目标（场上头像/场下图标）
+        if (!fp.sourceFieldStatus && fp.targetUnitId)
+            await this.playFlyEffect(fp.sourceUnitId, fp.targetUnitId, 'attack', false, fp.targetFieldStatus)
         if (fp.effectType == "DISP") {
             await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
             let targetChar = this.getCharacterById(fp.targetUnitId)
@@ -653,7 +881,10 @@ export class FightMap extends Component {
                 this.showDamageOrHealNumber(fp.targetUnitId, targetChar, -fp.singleTargetValue, false)
                 this.actionAwaitQueue.push(this.playAnimToPromise(hut))
             }
-            this.updateHpBoth(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+            // 血条按 targetFieldStatus 分流：updateHpOnField 写的是该侧共享的场上大血条（this.Hp.children[左?0:1]），
+            //   而普攻目标不一定在场上（如被叽叽歪歪吸引到场下至尊宝身上），无条件刷会把场上单位的血条改成场下单位的数值
+            if (fp.targetFieldStatus) this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+            this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
             if (targetItem) await this.showBuffString(targetItem, false, fp.extraDesc)
         } else if (fp.effectType == "CRIT_DISP") {
             await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
@@ -675,13 +906,22 @@ export class FightMap extends Component {
         } else {
             AudioMgr.inst.playOneShot("sound/fight/attack/attack");
             let targetChar = this.getCharacterById(fp.targetUnitId)
+            let targetItem = this.getChracterChangXiaById(fp.targetUnitId)
             if (targetChar) {
                 let hut = targetChar.getChildByName("hut").getComponent(sp.Skeleton)
                 hut.node.active = true; hut.setAnimation(0, "animation", false)
                 this.showDamageOrHealNumber(fp.targetUnitId, targetChar, -fp.singleTargetValue, false)
                 this.actionAwaitQueue.push(this.playAnimToPromise(hut))
+            } else if (targetItem) {
+                // 目标在场下（被叽叽歪歪吸引的至尊宝、场下护法被集火等）：小图标 buff/hut 受击 + 飘伤害，
+                //   否则这条普攻只剩血条在动，看起来像伤害凭空消失
+                const offHut = targetItem.getChildByName("buff")?.getChildByName("hut")?.getComponent(sp.Skeleton)
+                if (offHut) { offHut.node.active = true; offHut.setAnimation(0, "animation", false); offHut.setCompleteListener(() => { offHut.node.active = false }) }
+                if (fp.singleTargetValue > 0) await this.showBuffString(targetItem, false, '-' + fp.singleTargetValue)
             }
-            this.updateHpBoth(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+            // 同上：场下目标只更新自己小图标的血条，不碰该侧场上大血条
+            if (fp.targetFieldStatus) this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+            this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
         }
         // 物理伤害时更新护盾数值
         if (fp.shieldRemaining !== undefined && fp.targetUnitId) {
@@ -714,6 +954,10 @@ export class FightMap extends Component {
             // 阵亡：法盾/物理盾及其上方数值一并清除（走护盾=0的隐藏分支：场上+场下节点都隐藏、映射移除、刷新交替显隐）
             this.updateShieldNumLabel(key, 0)
             this.updateMagicShieldNumLabel(key, 0)
+            // 阵亡：清掉该单位身上的悬浮仙剑（持有者死亡后不再齐射，避免残留）
+            this.clearSwordFloaters(key)
+            // 阵亡：清嘲讽映射（chaofen 节点已随 buff children 隐藏，此处只清映射，避免复活后 tauntActiveMap 残留误重新挂上）
+            this.tauntActiveMap.delete(key)
         }
         await new Promise(res => setTimeout(res, 200 / this.timeScale))
     }
@@ -810,8 +1054,493 @@ export class FightMap extends Component {
     }
 
     // ========== 技能事件分发 ==========
+    // ========== 万剑归宗(94)：仙剑悬浮 + 贝塞尔齐射 ==========
+    // 战斗为“战报日志回放”，视觉全部由日志流重建。后端每次攻击把身上全部仙剑连发成一段同 source 的“万剑归宗”日志，
+    //   段内条数=身上剑数(≤5)、逐条 effectType 反推剑种，据此重建悬浮剑集合并并行贝塞尔齐射。
+    // 剑种↔日志：TRUE_DAMAGE/DAMAGE=1金 / POISON=2紫 / MISSILE_RESIST_DOWN(_PRET)=3铜 / BLOODTHIRST=4吸血 / FIRE_DAMAGE=5火
+    //   （后端 eqLogEffectType 会把 TRUE_DAMAGE 重映射为 DAMAGE，故金剑日志实为 DAMAGE，靠 default 兑底为 1；吸血剑用无骨骼节点的 BLOODTHIRST 与之区分、命中只出朴素 hit+数字）
+    private swordTypeFromEffect(effectType: string): number {
+        switch (effectType) {
+            case 'TRUE_DAMAGE': return 1
+            case 'POISON': return 2
+            case 'MISSILE_RESIST_DOWN': case 'MISSILE_RESIST_DOWN_PRET': return 3
+            case 'BLOODTHIRST': return 4         // 吸血剑（物理朴素命中，非飞弹）
+            case 'FIRE_DAMAGE': return 5         // 火剑（改 5 号）
+            default: return 1                     // DAMAGE 等 → 金剑
+        }
+    }
+    // 每个持有者身上的悬浮剑：容器节点(每帧跟随锢点移动)+剑节点数组+锢点+缩放（整场不清空，随每次齐射增补/回收）
+    private swordUnits: Map<string, { container: Node, nodes: Node[], anchor: Node, scale: number }> = new Map()
+    private jianPool: any = null
+    // 悬浮剑 5 个固定槽位（相对锚点、场上尺度），按索引取模排布
+    private static readonly JIAN_SLOTS: Array<{ x: number, y: number }> = [
+        { x: -78, y: 130 }, { x: 78, y: 130 }, { x: -108, y: 40 }, { x: 108, y: 40 }, { x: 0, y: 168 },
+    ]
+    private async getSwordJianPool() {
+        if (this.jianPool) return this.jianPool
+        const p = await util.bundle.load("prefab/jian", Prefab)
+        if (!p) return null
+        this.jianPool = util.resource.getNodePool(p)
+        return this.jianPool
+    }
+    // 重建/增补某单位身上的悬浮剑：目标数量>现有则补齐、<则回收多余；按剑种设图，围绕锚点固定槽位排布，场下整体缩小浮于图标上方
+    private async syncSwordFloaters(unitId: string, types: number[], fieldStatus: boolean) {
+        const anchor = this.getFlyAnchorNode(unitId, fieldStatus)
+        if (!anchor) { this.clearSwordFloaters(unitId); return }
+        const pool = await this.getSwordJianPool()
+        if (!pool) return
+        const scale = fieldStatus ? 0.5 : 0.26   // jian 本体 80x225 较大，场上/场下分别缩放
+        let u = this.swordUnits.get(unitId)
+        if (!u) {
+            // 容器挂 this.node 顶层，剑作为其子节点；容器每帧对齐锢点世界坐标，使人物移动时剑跟随
+            const container = new Node('swordLayer')
+            container.addComponent(UITransform)
+            this.node.addChild(container); container.setSiblingIndex(9990)
+            u = { container, nodes: [], anchor, scale }
+            this.swordUnits.set(unitId, u)
+        }
+        u.anchor = anchor; u.scale = scale
+        while (u.nodes.length < types.length) {
+            const n = pool.get(); Tween.stopAllByTarget(n); n.active = true; u.container.addChild(n); u.nodes.push(n)
+        }
+        while (u.nodes.length > types.length) {
+            const n = u.nodes.pop(); if (n && n.isValid) { Tween.stopAllByTarget(n); n.removeFromParent(); pool.put(n) }
+        }
+        for (let i = 0; i < u.nodes.length; i++) {
+            const n = u.nodes[i]; const slot = FightMap.JIAN_SLOTS[i % FightMap.JIAN_SLOTS.length]
+            const spr = n.getComponent(Sprite)
+            if (spr) {
+                const sf = await util.bundle.load(`image/jian/${types[i] || 1}/spriteFrame`, SpriteFrame)
+                if (sf) spr.spriteFrame = sf
+            }
+            n.angle = 0   // 悬浮剑保持竖直（飞行时才会旋转，池化复用需复位）
+            n.setScale(scale, scale, 1)
+            n.setPosition(slot.x * scale, slot.y * scale)   // 容器内局部坐标，容器整体跟随锢点
+            this.startSwordBob(n, scale, i)
+        }
+    }
+    // 悬浮剑上下起伏：以当前位置为基准做正弦往复的循环 tween，按索引错开相位避免同进同出；幅度随缩放缩小
+    private startSwordBob(node: Node, scale: number, phase: number) {
+        Tween.stopAllByTarget(node)
+        const amp = 9 * scale
+        const half = 0.75
+        tween(node)
+            .delay((phase % 5) * 0.18)
+            .repeatForever(
+                tween(node)
+                    .by(half, { position: new Vec3(0, amp, 0) }, { easing: 'sineInOut' })
+                    .by(half, { position: new Vec3(0, -amp, 0) }, { easing: 'sineInOut' })
+            )
+            .start()
+    }
+    private clearSwordFloaters(unitId: string) {
+        const u = this.swordUnits.get(unitId)
+        if (!u) return
+        for (const n of u.nodes) {
+            if (!n || !n.isValid) continue
+            Tween.stopAllByTarget(n)
+            n.removeFromParent()
+            if (this.jianPool) this.jianPool.put(n); else n.destroy()
+        }
+        if (u.container && u.container.isValid) u.container.destroy()
+        this.swordUnits.delete(unitId)
+    }
+    private clearAllSwordFloaters() {
+        for (const id of Array.from(this.swordUnits.keys())) this.clearSwordFloaters(id)
+    }
+    // 每帧把悬浮剑容器对齐到其锢点(场上角色/场下图标)的当前世界坐标，使攻击冲刺/位移时剑跟着人物移动
+    private updateSwordLayers() {
+        if (this.swordUnits.size === 0) return
+        const rootUt = this.node.getComponent(UITransform)
+        this.swordUnits.forEach(u => {
+            if (!u.anchor || !u.anchor.isValid || !u.container || !u.container.isValid) return
+            const wp = rootUt.convertToNodeSpaceAR(u.anchor.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+            u.container.setPosition(wp.x, wp.y)
+        })
+    }
+    // 单把仙剑贝塞尔飞行：三次贝塞尔（起终 + 两控制点沿法向加弓高形成弧线），跨容器走世界坐标换算快照，起点在持有者悬浮剑/锚点、终点在目标
+    private async playJianFly(fromUnitId: string, toUnitId: string, type: number, fromFs?: boolean, toFs?: boolean, spread: number = 0, vertSign: number = 1, delay: number = 0) {
+        if (!fromUnitId || !toUnitId || this.isOverFight) return
+        // 多把剑逐把起飞：先按序号错峰等待，形成“一把接一把”的间隔感（仍并行发起、非串行阻塞）
+        if (delay > 0) await new Promise(res => setTimeout(res, delay))
+        if (this.isOverFight) return
+        const pool = await this.getSwordJianPool()
+        if (!pool) return
+        const fromNode = this.getFlyAnchorNode(fromUnitId, fromFs)
+        const toNode = this.getFlyAnchorNode(toUnitId, toFs)
+        if (!fromNode || !toNode) return
+        const rootUt = this.node.getComponent(UITransform)
+        const p0 = rootUt.convertToNodeSpaceAR(fromNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+        const p3 = rootUt.convertToNodeSpaceAR(toNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+        const fly: Node = pool.get()
+        Tween.stopAllByTarget(fly)   // 该节点可能来自悬浮剑池、残留上下起伏 tween，起飞前必须停掉
+        const spr = fly.getComponent(Sprite)
+        if (spr) {
+            const sf = await util.bundle.load(`image/jian/${type || 1}/spriteFrame`, SpriteFrame)
+            if (sf) spr.spriteFrame = sf
+        }
+        fly.active = true
+        const flyScale = 0.6   // 飞行剑显式定缩放（场下/场上起飞统一 0.6），避免从共享池取出时尺寸随上一使用者漂移
+        fly.setScale(flyScale, flyScale, 1)
+        this.node.addChild(fly); fly.setSiblingIndex(9999)   // 飞行体置顶
+        const dx = p3.x - p0.x, dy = p3.y - p0.y
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1
+        const baseArc = Math.min(260, Math.max(90, dist * 0.5))    // 基准弓高（弧度加大）
+        const fieldBoost = (fromFs && toFs) ? 2.2 : 1               // 仅“场上A→场上B”时弓高再抬高（跨场/场下保持原弧度）
+        const arc = (baseArc + Math.abs(spread) * 55) * fieldBoost  // 幅度按序号变化，多剑不重叠
+        const ux = dx / dist, uy = dy / dist                       // 飞行方向单位向量
+        // 头顶(vertSign=+1)/脚下(vertSign=-1)弧线：控制点沿世界垂直方向偏移，p1 略向身后回拉形成“绕身后”起手
+        const p1x = p0.x + dx * 0.22 - ux * arc * 0.35, p1y = p0.y + dy * 0.22 + vertSign * arc
+        const p2x = p0.x + dx * 0.72, p2y = p0.y + dy * 0.72 + vertSign * arc * 0.55
+        // 叠加沿垂直方向的正弦波动→多段曲线；半波数/幅度/相位按 spread 变化，使每把剑轨迹互不相同
+        const waveFreq = 2 + (Math.abs(spread) % 3)               // 2~4 个半波
+        const waveAmp = 18 + ((Math.abs(spread) + 1) % 4) * 12     // 幅度 18~54px
+        const wavePhase = spread * 1.1                             // 相位错开
+        // 路径采样：三次贝塞尔 + 垂直正弦波动（包络 sin(πt) 使两端为 0，起点/落点仍精准）
+        const posAt = (t: number) => {
+            const mt = 1 - t
+            const a = mt * mt * mt, b = 3 * mt * mt * t, c = 3 * mt * t * t, d = t * t * t
+            const bx = a * p0.x + b * p1x + c * p2x + d * p3.x
+            const by = a * p0.y + b * p1y + c * p2y + d * p3.y
+            const w = waveAmp * Math.sin(Math.PI * t) * Math.sin(waveFreq * Math.PI * t + wavePhase)
+            return { x: bx, y: by + w }
+        }
+        fly.setPosition(p0.x, p0.y)
+        // 剑头预制体默认朝上(+Y)，按【平滑贝塞尔基准路径】的解析切线旋转使剑头指向飞行方向（不跟正弦波动，避免命中瞬间剑头左右乱抖）：
+        //   node.angle 逆时针为正、图片"上"对应数学 90°，故 angle = atan2(vy,vx)·180/π − 90
+        const setFlyAngle = (t: number) => {
+            const mt = 1 - t
+            const vx = 3 * mt * mt * (p1x - p0.x) + 6 * mt * t * (p2x - p1x) + 3 * t * t * (p3.x - p2x)
+            const vy = 3 * mt * mt * (p1y - p0.y) + 6 * mt * t * (p2y - p1y) + 3 * t * t * (p3.y - p2y)
+            if (vx || vy) fly.angle = Math.atan2(vy, vx) * 180 / Math.PI - 90
+        }
+        setFlyAngle(0)
+        AudioMgr.inst.playOneShot("sound/fight/skill/DISP")   // 剑起飞音效
+        const duration = Math.max(0.15, 0.4 / this.timeScale)
+        const st = { t: 0 }
+        await new Promise<void>(res => {
+            tween(st).to(duration, { t: 1 }, {
+                onUpdate: () => {
+                    const p = posAt(st.t)
+                    fly.setPosition(p.x, p.y)
+                    setFlyAngle(st.t)
+                }
+            }).call(() => res()).start()
+        })
+        fly.active = false
+        pool.put(fly)
+    }
+    // 单把仙剑命中目标：播受击 hut 动画 + 音效（场上角色 hut 骨骼 / 场下图标 buff/hut 骨骼），与后续 effectType 元素动画叠加
+    private playSwordHit(fp) {
+        AudioMgr.inst.playOneShot("sound/fight/attack/attack")
+        const targetChar = this.getCharacterById(fp.targetUnitId)
+        let hutNode = targetChar ? targetChar.getChildByName("hut") : null
+        if (!hutNode) {
+            const targetItem = this.getChracterChangXiaById(fp.targetUnitId)
+            hutNode = targetItem ? targetItem.getChildByName("buff")?.getChildByName("hut") : null
+        }
+        if (hutNode) {
+            const hut = hutNode.getComponent(sp.Skeleton)
+            if (hut) { hut.node.active = true; hut.setAnimation(0, "animation", false); hut.setCompleteListener(() => { hut.node.active = false }) }
+        }
+    }
+    // 火剑命中：FIRE_DAMAGE 骨骼默认单次+1.5倍速一闪易被忽略，这里循环播放约 0.9s 再收起，确保火焰可见（仅仙剑齐射用，不影响全局灼烧跳字）
+    private async playSwordFireEffect(fp, targetChar, targetItem) {
+        if (targetChar) this.showDamageOrHealNumber(fp.targetUnitId, targetChar, -fp.singleTargetValue, false)
+        const node = targetChar ? targetChar.getChildByName('FIRE_DAMAGE')
+            : (targetItem ? targetItem.getChildByName('buff')?.getChildByName('FIRE_DAMAGE') : null)
+        const sk = node ? node.getComponent(sp.Skeleton) : null
+        AudioMgr.inst.playOneShot('sound/fight/skill/FIRE_DAMAGE')
+        if (sk) {
+            sk.node.active = true
+            sk.setAnimation(0, 'animation', true)   // 循环，火焰持续可见
+            await new Promise(res => setTimeout(res, 900 / this.timeScale))
+            sk.node.active = false
+        } else {
+            await new Promise(res => setTimeout(res, 300 / this.timeScale))
+        }
+        await this.showBuffString(targetItem, false, fp.extraDesc)
+    }
+    // 吸血剑逐把回血：源=攻击者自身，将臣式 HEAL（骨骼加血动画 + 绿字 + 血条 + HEAL 音效）；
+    //   治疗量取该剑挂上的治疗日志 singleTargetValue（后端逐把等额回血），血条分母用 maxHp(sourceHpBefore)
+    private async playSwordLifestealHeal(hp) {
+        const unitId = hp.sourceUnitId
+        const heal = hp.singleTargetValue
+        if (!unitId || heal <= 0) return
+        AudioMgr.inst.playOneShot('sound/fight/skill/HEAL')
+        const charNode = this.getCharacterById(unitId)
+        const itemNode = this.getChracterChangXiaById(unitId)
+        if (charNode) {
+            const sk = charNode.getChildByName('HEAL')?.getComponent(sp.Skeleton)
+            if (sk) { sk.node.active = true; sk.setAnimation(0, 'animation', false); sk.setCompleteListener(() => { sk.node.active = false }) }
+            this.showDamageOrHealNumber(unitId, charNode, heal, true)
+        }
+        if (itemNode) {
+            const offSk = itemNode.getChildByName('buff')?.getChildByName('HEAL')?.getComponent(sp.Skeleton)
+            if (offSk) { offSk.node.active = true; offSk.setAnimation(0, 'animation', false); offSk.setCompleteListener(() => { offSk.node.active = false }) }
+        }
+        if (hp.sourceFieldStatus) this.updateHpOnField(unitId, hp.sourceHpAfter, hp.sourceHpBefore)
+        this.updateHpOffField(unitId, hp.sourceHpAfter, hp.sourceHpBefore)
+        await new Promise(res => setTimeout(res, 250 / this.timeScale))
+    }
+    // 一次齐射统一表现：重建悬浮剑 → 起手(场上飘技能名/场下 select 弹动) → 逐把串行起飞+命中 hut+结算(一上一下交替) → 处理途中击杀
+    private async handleSwordVolley(run, deaths = []) {
+        if ((!run || !run.length) && (!deaths || !deaths.length)) return
+        await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
+        if (!run || !run.length) { for (const d of deaths) await this.handleUnitDeath(d); return }
+        const src = run[0].sourceUnitId
+        const srcFs = run[0].sourceFieldStatus
+        const volleyName = run[0].eventType   // '万剑归宗'(94) 或 '剑来'(青霞)，飘字按实际技能名显示
+        const sideIdx = this.isLeft(src) ? 0 : 1
+        const types = run.map(fp => this.swordTypeFromEffect(fp.effectType))
+        // 1) 重建/增补悬浮剑（段内条数=身上剑数）
+        await this.syncSwordFloaters(src, types, srcFs)
+        // 2) 起手：场上飘技能名，场下 select 弹动 + 飘字
+        if (srcFs) {
+            this.skillName.children[sideIdx].active = true
+            this.skillName.children[sideIdx].getChildByName("Label").getComponent(Label).string = volleyName
+            await new Promise(res => setTimeout(res, 500 / this.timeScale))
+        } else {
+            const srcItem = this.getChracterChangXiaById(src)
+            if (srcItem) this.playChangXiaSelect(srcItem, volleyName)
+            await new Promise(res => setTimeout(res, 500 / this.timeScale))
+        }
+        // 3+4) 逐把串行：起飞 → 命中 hut 受击动画+音效 → 受击结算，一把完全落完再出下一把（用户要求“第一把攻击了第二把再去”）
+        for (let i = 0; i < run.length; i++) {
+            const fp = run[i]
+            // 方向交替：一上一下（vertSign 按序号奇偶，+1 头顶绕身 / -1 脚下绕身）
+            const vertSign = i % 2 === 0 ? 1 : -1
+            await this.playJianFly(src, fp.targetUnitId, this.swordTypeFromEffect(fp.effectType), srcFs, fp.targetFieldStatus,
+                i - (run.length - 1) / 2, vertSign, 0)
+            if (this.isOverFight) break
+            // 命中：受击 hut 动画 + 音效
+            this.playSwordHit(fp)
+            // 受击结算：逐条复用通用受击/血条子方法（伤害动画与飘字由 effectType 决定）
+            const targetChar = this.getCharacterById(fp.targetUnitId)
+            const targetItem = this.getChracterChangXiaById(fp.targetUnitId)
+            if (targetChar || targetItem) {
+                if (this.isDebuffDownEffect(fp.effectType)) await this.playDebuffDownAnimation(fp, targetChar, targetItem)
+                else if (fp.effectType === 'FIRE_DAMAGE') await this.playSwordFireEffect(fp, targetChar, targetItem)
+                else await this.playDefaultSkillEffect(fp, targetChar, targetItem)
+                if (fp.targetFieldStatus) this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+                this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+            }
+            // 吸血剑：命中本把后即时回放该剑挂上的回血日志（逐把加血动画，不等齐射全部结束）
+            if (fp._healLog) await this.playSwordLifestealHeal(fp._healLog)
+        }
+        // 齐射途中被击杀的目标：处理吸收进来的 UNIT_DEATH（阵亡动画/清盾/清其悬浮剑）
+        for (const d of deaths) await this.handleUnitDeath(d)
+        this.skillName.children[sideIdx].active = false
+        await new Promise(res => setTimeout(res, 800 / this.timeScale))
+    }
+
+    // 至尊宝·嘲讽(chaofen)循环动画上/下马：与毒等持续动画一样循环播放到场下 buff 节点；在场单位额外播场上角色节点。
+    //   on=true 挂动画并记录映射，on=false 摘除；登场/换位(handleUnitEnter/handleSwap)据 tauntActiveMap 重新同步到当前在场容器
+    private setTauntVisual(unitId: string, on: boolean) {
+        if (!unitId) return
+        this.tauntActiveMap.set(unitId, on)
+        const charNode = this.getCharacterById(unitId)
+        const cn = charNode?.getChildByName('chaofen')
+        if (cn) {
+            cn.active = on
+            if (on) { const sk = cn.getComponent(sp.Skeleton); if (sk) sk.setAnimation(0, 'animation', true) }
+        }
+        const itemNode = this.getChracterChangXiaById(unitId)
+        const xn = itemNode?.getChildByName('buff')?.getChildByName('chaofen')
+        if (xn) {
+            xn.active = on
+            if (on) { const sk = xn.getComponent(sp.Skeleton); if (sk) sk.setAnimation(0, 'animation', true) }
+        }
+    }
+
+    // 叽叽歪歪获得嘲讽：场上飘技能名/场下 select 弹动 + 挂 chaofen 循环动画（持续到窗口结束由「嘲讽解除」日志摘除）。
+    //   释放表现补一段飞行轨迹：自身向敌方全体存活单位各飞一条玫红挑衅弹（群体走抛物线弧道、并行起飞不串行）；
+    //   chaofen 循环仍只挂在至尊宝自己身上（场上卡 + 场下小头像两处，见 setTauntVisual），敌方身上不挂标记
+    private async handleTauntGain(fp) {
+        await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
+        const src = fp.sourceUnitId
+        const sideIdx = this.isLeft(src) ? 0 : 1
+        const foes = this.getAliveEnemyIds(src)
+        const flies = foes.map(id => this.playFlyEffect(src, id, 'taunt', fp.sourceFieldStatus, undefined, true))
+        if (fp.sourceFieldStatus) {
+            this.skillName.children[sideIdx].active = true
+            this.skillName.children[sideIdx].getChildByName("Label").getComponent(Label).string = '叽叽歪歪'
+            this.setTauntVisual(src, true)
+            await Promise.all(flies)
+            await new Promise(res => setTimeout(res, 300 / this.timeScale))
+            this.skillName.children[sideIdx].active = false
+        } else {
+            const srcItem = this.getChracterChangXiaById(src)
+            this.setTauntVisual(src, true)
+            if (srcItem) this.playChangXiaSelect(srcItem, '叽叽歪歪')
+            await Promise.all(flies)
+            await new Promise(res => setTimeout(res, 300 / this.timeScale))
+        }
+    }
+
+    // 至尊宝·剑舞（攻击时消耗蓄力的多段轮流挥扫）：整段连击作为一个连续的“溜溜球”动作批处理——场上卡本体自旋冲出，
+    //   撞完场上目标不停留、借反弹继续滚到场下小头像图标上撞一下，再滚回场上目标，如此往返直到蓄力次数打完，最后滚回原位。
+    //   （同源连续日志由 fightStart 的 '剑舞' 分支一次性收集后交给本方法，段内被击杀的 UNIT_DEATH 一并吸收）
+    private async handleJianWuVolley(run, deaths = []) {
+        await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
+        if (!run || !run.length) { for (const d of deaths) await this.handleUnitDeath(d); return }
+        const src = run[0].sourceUnitId
+        const sideIdx = this.isLeft(src) ? 0 : 1
+        const srcChar = this.getCharacterById(src)
+        const srcItem = this.getChracterChangXiaById(src)
+        // 起手：清空源单位蓄力动画节点（场上角色 + 场下小头像 buff），与卦象/剑歌释放一致
+        for (const name of this.effectTypes) {
+            const cn = srcChar?.getChildByName(name); if (cn) cn.active = false;
+            const xn = srcItem?.getChildByName("buff")?.getChildByName(name); if (xn) xn.active = false;
+        }
+        // 起手表现：场上飘技能名，场下 select 弹动 + 飘字
+        if (run[0].sourceFieldStatus) {
+            this.skillName.children[sideIdx].active = true
+            this.skillName.children[sideIdx].getChildByName("Label").getComponent(Label).string = '剑舞'
+        } else if (srcItem) {
+            this.playChangXiaSelect(srcItem, '剑舞')
+        }
+        await new Promise(res => setTimeout(res, 450 / this.timeScale))
+        // 可滚动的前提：至尊宝在场上（有卡本体）且 Character 容器可做坐标换算；否则整段回退为逐段 HolFly 旋转投射
+        if (srcChar && this.Character.getComponent(UITransform)) {
+            // 卡本体滚出去撞：撞完所有段再统一回位（不再每段各自“撞完回原位”）
+            const home = srcChar.position.clone()
+            const baseScale = srcChar.scale.clone()
+            await this.playJianWuYoYo(srcChar, home, baseScale, run)
+            // 兜底复位：中途断流（战斗结束等）也要让卡回到原位、角度与缩放复原
+            if (srcChar.isValid) { srcChar.setPosition(home); srcChar.angle = 0; srcChar.setScale(baseScale) }
+        } else {
+            // 没有可滚动的卡本体（源在场下，罕见）：逐段回退为 HolFly 旋转投射
+            for (const fp of run) {
+                if (this.isOverFight) break
+                await this.playJianWuRoll(src, fp.targetUnitId, fp.sourceFieldStatus, fp.targetFieldStatus)
+                await this.settleJianWuHit(fp)
+            }
+        }
+        // 段内被击杀的目标：阵亡动画/清盾/清其悬浮剑
+        for (const d of deaths) await this.handleUnitDeath(d)
+        this.prevSkillLog = { eventType: '剑舞', effectType: run[run.length - 1].effectType, sourceUnitId: src }
+        this.skillName.children[sideIdx].active = false
+        await new Promise(res => setTimeout(res, 250 / this.timeScale))
+    }
+
+    // 剑舞·溜溜球主体：把整段连击当成一条连续的滚动轨迹——每一段“冲向落点 → 撞击结算 → 弹一下”，
+    //   反弹的位移直接成为下一段的起点，因此场上/场下目标之间是来回弹跳而不是一来一回回位；角度全程累加不断。
+    private async playJianWuYoYo(charNode: Node, home: Vec3, baseScale: Vec3, run) {
+        const ts = this.timeScale || 1
+        const charUt = this.Character.getComponent(UITransform)
+        let cur = home.clone()
+        let angle = 0
+        for (let i = 0; i < run.length; i++) {
+            if (this.isOverFight) return
+            const fp = run[i]
+            // 撞自己（理论上不会发生）或取不到落点时不移动，但仍结算这一击，保证血条与战报一致
+            const selfTarget = this.getCharacterById(fp.targetUnitId) === charNode
+            const tp = selfTarget ? null : this.resolveJianWuPoint(fp, charUt)
+            if (!tp) { await this.settleJianWuHit(fp); continue }
+            const prev = cur.clone()
+            const dist = Vec3.distance(prev, tp)
+            // 圈数与时长都随距离走：远近保持同一“滚过去”的速度感，不会近处转完远处转不完
+            angle -= 360 * Math.max(0.9, dist / 240)
+            const dur = Math.min(0.26, Math.max(0.1, dist / 1300)) / ts
+            // 场下目标是小头像：卡本体缩着压上去，视觉上才是“滚到图标上”而不是盖住整屏
+            const scaleTo = fp.targetFieldStatus ? baseScale
+                : new Vec3(baseScale.x * 0.55, baseScale.y * 0.55, baseScale.z)
+            await new Promise<void>(res => {
+                tween(charNode).to(dur, { position: tp, angle: angle, scale: scaleTo }, { easing: 'quadIn' }).call(() => res()).start()
+            })
+            if (this.isOverFight) return
+            // 撞击瞬间：受击 hut + 音效 + 掉血/血条，与“撞上了”同帧
+            this.playSwordHit(fp)
+            await this.settleJianWuHit(fp)
+            // 碰撞反弹：沿来向小幅弹开并继续自转，弹开的落点即下一段的起跑位置（连续碰撞的弹跳节奏）
+            const rdx = prev.x - tp.x, rdy = prev.y - tp.y
+            const rl = Math.max(1, Math.sqrt(rdx * rdx + rdy * rdy))
+            const back = Math.min(50, rl * 0.22)
+            const rb = new Vec3(tp.x + rdx / rl * back, tp.y + rdy / rl * back, tp.z)
+            angle -= 140
+            await new Promise<void>(res => {
+                tween(charNode).to(0.06 / ts, { position: rb, angle: angle }, { easing: 'quadOut' }).call(() => { cur = rb; res() }).start()
+            })
+        }
+        // 全部撞完：收尾自转滚回自己位置（角度收在整圈上，复位不跳帧）
+        if (!charNode.isValid) return
+        const distHome = Vec3.distance(charNode.position, home)
+        const raw = angle - 360 * Math.max(1, distHome / 260)
+        const finalAngle = Math.round(raw / 360) * 360
+        await new Promise<void>(res => {
+            tween(charNode)
+                .to(Math.min(0.32, Math.max(0.12, distHome / 1100)) / ts, { position: home, angle: finalAngle, scale: baseScale }, { easing: 'quadOut' })
+                .call(() => { charNode.angle = 0; res() })
+                .start()
+        })
+    }
+
+    // 卡本体的撞击落点：场上目标=其角色节点，场下目标=其小头像图标；统一换算到 Character 容器局部坐标系
+    //   （场上卡与目标角色同容器，场下图标跨容器，故走世界→局部换算）
+    private resolveJianWuPoint(fp, charUt: UITransform): Vec3 {
+        if (!charUt) return null
+        const anchor = this.getFlyAnchorNode(fp.targetUnitId, fp.targetFieldStatus)
+        if (!anchor || !anchor.isValid) return null
+        const p = charUt.convertToNodeSpaceAR(anchor.getWorldPosition(new Vec3()))
+        return new Vec3(p.x, p.y, 0)
+    }
+
+    // 单段撞击结算：受击/元素动画 + 场上与场下血条（沿用该条日志的 hpBefore/hpAfter）
+    private async settleJianWuHit(fp) {
+        // 与通用路由一致地记下本次被击者，供紧随其后未被吸收的伤害类日志作为飞行起点
+        if (['DAMAGE', 'MISSILE_DAMAGE', 'FIRE_DAMAGE', 'TRUE_DAMAGE'].indexOf(fp.effectType) !== -1) {
+            this.lastDamageVictimId = fp.targetUnitId
+        }
+        const targetChar = this.getCharacterById(fp.targetUnitId)
+        const targetItem = this.getChracterChangXiaById(fp.targetUnitId)
+        if (!targetChar && !targetItem) return
+        if (this.isDebuffDownEffect(fp.effectType)) await this.playDebuffDownAnimation(fp, targetChar, targetItem)
+        else await this.playDefaultSkillEffect(fp, targetChar, targetItem)
+        if (fp.targetFieldStatus) this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+        this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+        // 该段挂上的逐击回血（嗜血等）：撞完立即加血，不等整段连击结束
+        if (fp._healLog) await this.playSwordLifestealHeal(fp._healLog)
+    }
+
+    // 剑舞滚动碰撞投射：复用 HolFly 飞行体从源单位旋转到目标（angle 连续自转 720°，模拟“卡牌旋转滚动”），attack 红色样式
+    private async playJianWuRoll(fromUnitId: string, toUnitId: string, fromFs?: boolean, toFs?: boolean) {
+        if (!fromUnitId || !toUnitId || fromUnitId === toUnitId || this.isOverFight) return
+        const fromNode = this.getFlyAnchorNode(fromUnitId, fromFs)
+        const toNode = this.getFlyAnchorNode(toUnitId, toFs)
+        if (!fromNode || !toNode || fromNode === toNode) return
+        let flyNode: Node = null
+        try {
+            const pool = util.resource.getNodePool(await util.bundle.load("prefab/HolFly", Prefab))
+            flyNode = pool.get()
+            const rootUt = this.node.getComponent(UITransform)
+            const fromPos = rootUt.convertToNodeSpaceAR(fromNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+            const toPos = rootUt.convertToNodeSpaceAR(toNode.getComponent(UITransform).convertToWorldSpaceAR(new Vec3(0, 0, 0)))
+            const spr = flyNode.getComponent(Sprite)
+            if (spr) spr.color = FightMap.FLY_STYLE_COLOR.attack
+            flyNode.active = true
+            this.node.addChild(flyNode)
+            flyNode.setSiblingIndex(9999) // 滚动体置顶：盖在场上角色与场下图标之上
+            flyNode.setPosition(fromPos)
+            flyNode.angle = 0
+            const duration = Math.max(0.18, 0.45 / this.timeScale)
+            await new Promise<void>(res => {
+                tween(flyNode).to(duration, { position: toPos, angle: 720 }, { easing: 'quadIn' }).call(() => res()).start()
+            })
+            pool.put(flyNode)
+        } catch (e) {
+            if (flyNode && flyNode.isValid) flyNode.destroy()
+        }
+    }
+
+    // 源不在场时的纯投射回退已由 playJianWuRoll 承担；卡本体的位移全部由 playJianWuYoYo 一条连续轨迹完成，不再拆成去程/回程
+
     private async handleSkillEvent(fp) {
         await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
+        // 记录单体伤害日志的被击单位：供紧随其后的吸血(DRAIN)日志作为飞行起点（群体日志不记，避免跨目标误关联）
+        if (fp.aoe != 1 && fp.targetUnitId && ['DAMAGE', 'MISSILE_DAMAGE', 'FIRE_DAMAGE', 'TRUE_DAMAGE'].indexOf(fp.effectType) !== -1) {
+            this.lastDamageVictimId = fp.targetUnitId
+        }
         // 印记相关日志回写了 yinjiCount 时，刷新该单位（应龙或护法）场下 yinji 动画的 num（这些日志 sourceUnitId 均为持有印记者自身）
         if (fp.yinjiCount !== null && fp.yinjiCount !== undefined) {
             this.updateYinjiNumLabel(fp.sourceUnitId, fp.yinjiCount)
@@ -942,8 +1671,10 @@ export class FightMap extends Component {
             await new Promise(res => setTimeout(res, 1500 / this.timeScale))
             return
         }
-        // 月满重生 / 不屈意志 / 归元：复活技能，独立处理（归元=朱雀凤凰卵满血复活）
-        if (fp.eventType == '月满重生' || fp.eventType == '不屈意志' || fp.eventType == '归元') {
+        // 复活技能，独立处理：英雄（月满重生/不屈意志/归元=朱雀凤凰卵满血复活）+ 装备技能（涅槃余烬/轮回逆转/归藏）。
+        // 装备技能名取自 DB eq_skill_base，不在前端写死，统一按 extraDesc 以「复活」开头识别（后端只在真正的复活落点写该文案）
+        if (fp.eventType == '月满重生' || fp.eventType == '不屈意志' || fp.eventType == '归元'
+            || (fp.extraDesc && String(fp.extraDesc).indexOf('复活') == 0)) {
             await this.handleRevive(fp)
             this.skillName.children[this.isLeft(fp.sourceUnitId) ? 0 : 1].active = false
             await new Promise(res => setTimeout(res, 1500 / this.timeScale))
@@ -1040,11 +1771,36 @@ export class FightMap extends Component {
                 const xn = fuXiChangXia?.getChildByName("buff")?.getChildByName(name); if (xn) xn.active = false;
             }
         }
+        // 紫霞剑歌释放（攻击时，含“反击”这次普攻）：清空紫霞自身的蓄力动画节点（场上角色 + 场下小头像 buff），
+        // 与卦象/后羿乾坤破释放一致，避免蓄力释放后残留（剑歌为单条 ATTACK_UP 自身日志，无需多目标物盾/回血表现）
+        if (fp.eventType == '剑歌') {
+            const ziXiaChar = this.getCharacterById(fp.sourceUnitId)
+            const ziXiaChangXia = this.getChracterChangXiaById(fp.sourceUnitId)
+            for (const name of this.effectTypes) {
+                const cn = ziXiaChar?.getChildByName(name); if (cn) cn.active = false;
+                const xn = ziXiaChangXia?.getChildByName("buff")?.getChildByName(name); if (xn) xn.active = false;
+            }
+        }
+        // 至尊宝·叽叽歪歪：嘲讽状态跃迁日志，驱动 chaofen 循环动画的上/下马（获得时挂、窗口结束时摘），独立早返回不走通用受击/飞行路由
+        if (fp.eventType == '叽叽歪歪') {
+            await this.handleTauntGain(fp)
+            return
+        }
+        if (fp.eventType == '嘲讽解除') {
+            this.setTauntVisual(fp.sourceUnitId, false)
+            await new Promise(res => setTimeout(res, 200 / this.timeScale))
+            return
+        }
+        // 指向性数值流技能（反弹/转移/分担承受/吸取类）统一先行飞行：先演“从谁飞向谁”再进入常规受击表现；多条路由并行起飞不串行
+        const flyRoutes = this.resolveFlyRoute(fp)
+        if (flyRoutes) {
+            await Promise.all(flyRoutes.map(r => this.playFlyEffect(r.from, r.to, r.style, r.fromFs, r.toFs)))
+        }
         if (fp.sourceFieldStatus) {
             if (fp.aoe == 1) await this.handleSkillOnFieldAoe(fp)
             else await this.handleSkillOnFieldSingle(fp)
         } else {
-            await this.handleSkillOffField(fp)
+            await this.handleSkillOffField(fp, !!flyRoutes)
         }
         this.skillName.children[this.isLeft(fp.sourceUnitId) ? 0 : 1].active = false
         await new Promise(res => setTimeout(res, 1500 / this.timeScale))
@@ -1130,13 +1886,16 @@ export class FightMap extends Component {
         this.updateHpOffField(targetId, fp.targetHpAfter, fp.targetHpBefore)
 
         // 2e. 更新地藏/嫦娥生命消耗显示（sourceHpBefore=扣血前HP, sourceHpAfter=扣血后HP, value=消耗量）
-        // 归元为朱雀自身满血复活、无生命消耗，跳过 source 消耗飘字
-        if (fp.sourceFieldStatus) {
-            this.updateHpOnField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
-        }
-        this.updateHpOffField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
-        if (fp.eventType != '归元' && sourceItemNode) {
-            await this.showBuffString(sourceItemNode, false, "生命 -" + fp.sourceSelfValue)
+        // 自身复活（归元、装备涅槃余烬/轮回逆转/归藏 source==target）没有施法者扣血，且血条已在 2d 写过，整段跳过，
+        // 否则会凭空飘出一条“生命 -480”
+        if (fp.sourceUnitId !== targetId) {
+            if (fp.sourceFieldStatus) {
+                this.updateHpOnField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
+            }
+            this.updateHpOffField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
+            if (sourceItemNode) {
+                await this.showBuffString(sourceItemNode, false, "生命 -" + fp.sourceSelfValue)
+            }
         }
 
         // 2f. 场下飘字
@@ -1249,6 +2008,11 @@ export class FightMap extends Component {
                                 onEffect.getComponent(sp.Skeleton).setAnimation(0, "animation", true)
                             }
                         }
+                    }
+                    // 嘲讽：换位后新上场单位若仍在嘲讽窗口内，把 chaofen 循环动画同步到场上角色节点（场下 buff 节点由 4d 随图标互换保留）
+                    if (this.tauntActiveMap.get(newOnFieldId)) {
+                        const onTaunt = characterNode.getChildByName("chaofen")
+                        if (onTaunt) { onTaunt.active = true; onTaunt.getComponent(sp.Skeleton)?.setAnimation(0, "animation", true) }
                     }
                 }
             }
@@ -1422,6 +2186,8 @@ export class FightMap extends Component {
                 this.actionAwaitQueue = []
             }
         }
+        // 指向性飞行：转移的伤害从谛听流往被转移目标，先飞橙色伤害线再播受击表现
+        await this.playFlyEffect(fp.sourceUnitId, fp.targetUnitId, 'transfer', fp.sourceFieldStatus, fp.targetFieldStatus)
         const targetChar = this.getCharacterById(fp.targetUnitId)
         const targetItem = this.getChracterChangXiaById(fp.targetUnitId)
         if (fp.targetFieldStatus) {
@@ -1702,6 +2468,15 @@ export class FightMap extends Component {
         }
         // 护盾吸取日志用 shihou 施法音；生命上限削减复用阎王·生死簿的 MAX_HP_DOWN 音效；结界溢出治疗用 HEAL 加血音
         AudioMgr.inst.playOneShot(fp.effectType == 'MAX_HP_DOWN' ? "sound/fight/skill/MAX_HP_DOWN" : (fp.effectType == 'HEAL' ? "sound/fight/skill/HEAL" : "sound/fight/skill/shihou"))
+        // 群体吸盾飞行同时起飞：预扫描全部被吸盾单位，一次性并行飞紫色能量线“目标→应龙”（走抛物线弧道），
+        //   不再逐目标循环里各飞一条（N 个目标会串行等 N×飞行时长，视觉上拖沓）
+        const absorbFlies: Array<Promise<void>> = []
+        for (const key in fp.multiTargetDataMap) {
+            const d = fp.multiTargetDataMap[key]
+            if (d.shieldChange < 0 || d.magicShieldChange < 0)
+                absorbFlies.push(this.playFlyEffect(key, fp.sourceUnitId, 'absorb', d.fieldStatus, fp.sourceFieldStatus, true))
+        }
+        if (absorbFlies.length) await Promise.all(absorbFlies)
         for (const key in fp.multiTargetDataMap) {
             const data = fp.multiTargetDataMap[key]
             const characterNode = this.getCharacterById(key)
@@ -1750,7 +2525,7 @@ export class FightMap extends Component {
             // 血条（生命上限削减后新上限 hpBefore 会变小）
             if (data.fieldStatus) this.updateHpOnField(key, data.hpAfter, data.hpBefore)
             this.updateHpOffField(key, data.hpAfter, data.hpBefore)
-            // 吸盾飘字：被吸单位红字"物盾-x"/"法盾-x"，应龙自身绿字"物盾+x"/"法盾+x"
+            // 吸盾飘字：被吸单位红字"物盾-x"/"法盾-x"，应龙自身绿字"物盾+x"/"法盾+x"（指向性飞行已在循环前全部并行起飞）
             if (itemNode) {
                 if (data.shieldChange > 0) await this.showBuffString(itemNode, true, "物盾+" + data.shieldChange)
                 else if (data.shieldChange < 0) await this.showBuffString(itemNode, false, "物盾-" + Math.abs(data.shieldChange))
@@ -1875,6 +2650,8 @@ export class FightMap extends Component {
             await Promise.all(this.actionAwaitQueue); this.actionAwaitQueue = []
         }
         AudioMgr.inst.playOneShot("sound/fight/skill/shihou")
+        // 指向性飞行：致死的伤害被应龙以印记引走承受，先飞金色引带“被保护者→应龙”再播受保动画
+        await this.playFlyEffect(fp.targetUnitId, fp.sourceUnitId, 'endure', fp.targetFieldStatus, fp.sourceFieldStatus)
         // 受保者护盾/受保动画：场上播角色身上 PHYSICAL_BARRIER spine，场下播 itemNode/buff/PHYSICAL_BARRIER spine（与血刻加命场下动画一致，保证免疫致命触发时场下单位也有可见表现）
         const defChar = this.getCharacterById(fp.targetUnitId)
         if (fp.targetFieldStatus && defChar) {
@@ -2252,7 +3029,7 @@ export class FightMap extends Component {
         const isYlPurge = fp.eventType == '应龙逆鳞' && fp.effectType == 'HEAL'
         // 吾乃轩辕：DAMAGE 音效在场上动画结束后播放；其余技能在开头播放
         if (!isWuNaiXuanYuan && !isYlPurge) {
-            AudioMgr.inst.playOneShot("sound/fight/skill/" + fp.effectType);
+            AudioMgr.inst.playOneShot("sound/fight/skill/" + this.effectSoundName(fp.effectType));
         }
         let skeletons: sp.Skeleton[] = []
         // 吾乃轩辕：先播放释放者场上的 wunaixuanyuan 动画和 chuanyun_man 音效，完成后回调播放场下动画
@@ -2268,7 +3045,7 @@ export class FightMap extends Component {
                     sk.setCompleteListener(async () => {
                         sk.node.active = false
                         // 场上动画播完后，播放 DAMAGE 音效和场下动画
-                        AudioMgr.inst.playOneShot("sound/fight/skill/" + fp.effectType);
+                        AudioMgr.inst.playOneShot("sound/fight/skill/" + this.effectSoundName(fp.effectType));
                         let skeletons: sp.Skeleton[] = []
                         for (const key in fp.multiTargetDataMap) {
                             let itemNode = this.getChracterChangXiaById(key)
@@ -2436,12 +3213,17 @@ export class FightMap extends Component {
             await this.playCounterSkill(fp, characterNode, targetChar, targetItem)
         } else if (this.effectTypes.indexOf(fp.effectType) !== -1) {
             AudioMgr.inst.playOneShot("sound/fight/skill/XULI");
-            for (const et of this.effectTypes) { const n = characterNode.getChildByName(et); if (n) n.active = false; }
-            let sk = characterNode.getChildByName(fp.effectType).getComponent(sp.Skeleton)
-            sk.node.active = true; sk.setAnimation(0, "animation", true)
+            for (const et of this.effectTypes) { const n = characterNode?.getChildByName(et); if (n) n.active = false; }
+            // 蓄力动画节点只对确实有蓄力表现的角色（如伏羲）预制；装备技能（140 蓄势/165 登场蓄力等）可对任意场上单位触发，
+            // 取不到节点时只做飘字不做动画，不能再直接 .getComponent（会抛异常把整段战报播放打断）
+            const xuliNode = characterNode?.getChildByName(fp.effectType)
+            const sk = xuliNode ? xuliNode.getComponent(sp.Skeleton) : null
+            if (sk) {
+                sk.node.active = true; sk.setAnimation(0, "animation", true)
+            }
             // 场上单位蓄力时同步场下小头像的蓄力节点到同等级：场下旧层若不清掉会残留、只清不点则场下蓄力“消失”（下方 targetItem 循环仅清其他层）
             const srcBuff = this.getChracterChangXiaById(fp.sourceUnitId)?.getChildByName("buff")
-            if (srcBuff) {
+            if (srcBuff && sk) {
                 for (const et of this.effectTypes) { const n = srcBuff.getChildByName(et); if (n && et != fp.effectType) n.active = false; }
                 const offNode = srcBuff.getChildByName(fp.effectType)
                 if (offNode) { const osk = offNode.getComponent(sp.Skeleton); osk.node.active = true; osk.setAnimation(0, "animation", true) }
@@ -2519,9 +3301,12 @@ export class FightMap extends Component {
         } else {
             AudioMgr.inst.playOneShot("sound/fight/skill/chuanyun_grial")
         }
-        await util.sundry.moveNodeToPosition(charNode, {
-            targetPosition: { x: isLeft ? 90 : -90, y: 0 }, moveCurve: true, moveTimeScale: this.timeScale
-        })
+        // 反击方的位移只对有场上节点的情况执行（反击场下出手单位时 charNode 可能取不到，直接播会让整条战报中断）
+        if (charNode) {
+            await util.sundry.moveNodeToPosition(charNode, {
+                targetPosition: { x: isLeft ? 90 : -90, y: 0 }, moveCurve: true, moveTimeScale: this.timeScale
+            })
+        }
         AudioMgr.inst.playOneShot("sound/fight/attack/attack");
         // 撞击：命中瞬间在场上源角色身上播放 zhuangji 撞击动画
         if (fp.eventType == "撞击") {
@@ -2533,24 +3318,46 @@ export class FightMap extends Component {
                 zhuangji.setCompleteListener(() => { zhuangjiNode.active = false })
             }
         }
-        let hut = targetChar.getChildByName("hut").getComponent(sp.Skeleton)
-        hut.node.active = true; hut.setAnimation(0, "animation", false)
-        this.showDamageOrHealNumber(fp.sourceUnitId, targetChar, -fp.singleTargetValue, false)
-        this.updateHpBoth(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+        // 受击表现按被反击目标的场/场下分流：场上单位（如真武·绝地反击）反击场下出手的单位时 targetChar 为空，
+        //   不能再直接取 hut 节点（会抛异常中断战报），改在场下图标上播 chuanyun 受击动画并飘字
+        let hut = null
+        if (targetChar) {
+            hut = targetChar.getChildByName("hut")?.getComponent(sp.Skeleton)
+            if (hut) {
+                hut.node.active = true; hut.setAnimation(0, "animation", false)
+            }
+            // 飘字归属按被反击目标自己的阵营取（source/target 分属两侧，传 sourceUnitId 会把数字飘到对面）
+            this.showDamageOrHealNumber(fp.targetUnitId, targetChar, -fp.singleTargetValue, false)
+        } else if (targetItem) {
+            const chuanyunSk = targetItem.getChildByName("buff")?.getChildByName("chuanyun")?.getComponent(sp.Skeleton)
+            if (chuanyunSk) {
+                chuanyunSk.node.active = true; chuanyunSk.setAnimation(0, "animation", false)
+                chuanyunSk.setCompleteListener(() => { chuanyunSk.node.active = false })
+                this.actionAwaitQueue.push(this.playAnimToPromise(chuanyunSk))
+            }
+            this.showBuffString(targetItem, false, "-" + fp.singleTargetValue)
+        }
+        // 血条按被反击目标的在场状态分流：updateHpBoth 会无条件写该侧共享的场上大血条，
+        //   被反击单位在场下时（新月反击/装备反击打场下出手单位）会把场上单位的血量刷成它的数值
+        if (fp.targetFieldStatus) this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
+        this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
         // 撞击：更新攻击者自身HP（自损）+ 飘字
         if (fp.eventType == "撞击") {
             this.showDamageOrHealNumber(fp.sourceUnitId, charNode, -fp.sourceSelfValue, false)
-            this.updateHpBoth(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
+            if (fp.sourceFieldStatus) this.updateHpOnField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
+            this.updateHpOffField(fp.sourceUnitId, fp.sourceHpAfter, fp.sourceHpBefore)
             // 场下图标也飘字
             const sourceItemNode = this.getChracterChangXiaById(fp.sourceUnitId)
             if (sourceItemNode) {
                 this.showBuffString(sourceItemNode, false, "生命 -" + fp.sourceSelfValue)
             }
         }
-        this.actionAwaitQueue.push(this.playAnimToPromise(hut))
-        await util.sundry.moveNodeToPosition(charNode, {
-            targetPosition: { x: isLeft ? -180 : 180, y: 0 }, moveCurve: true, moveTimeScale: this.timeScale
-        })
+        if (hut) this.actionAwaitQueue.push(this.playAnimToPromise(hut))
+        if (charNode) {
+            await util.sundry.moveNodeToPosition(charNode, {
+                targetPosition: { x: isLeft ? -180 : 180, y: 0 }, moveCurve: true, moveTimeScale: this.timeScale
+            })
+        }
     }
     private async playQiankunSkill(fp, charNode, targetItem, targetChar) {
         const changXiaNode = this.getChracterChangXiaById(fp.sourceUnitId)
@@ -2636,34 +3443,69 @@ export class FightMap extends Component {
         }
     }
     private async playDefaultSkillEffect(fp, targetChar, targetItem) {
+        // 装备技能的 212 条日志会带较多 effectType，战斗预制只为英雄技能用过的类型做了动画节点；
+        // 取不到节点时降级为“只飘字/飘数字”，不能直接 .getComponent（否则整段战报播放会抛异常中断）
         if (targetChar) {
             console.log(fp.effectType, 444);
             this.showDamageOrHealNumber(fp.targetUnitId, targetChar, -fp.singleTargetValue, false)
-            let sk = targetChar.getChildByName(fp.effectType).getComponent(sp.Skeleton)
-            sk.node.active = true
-            if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true);
-            else { sk.setAnimation(0, "animation", false); sk.setCompleteListener(() => { sk.node.active = false }) }
+            const skNode = targetChar.getChildByName(fp.effectType)
+            const sk = skNode ? skNode.getComponent(sp.Skeleton) : null
+            if (sk) {
+                sk.node.active = true
+                if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true);
+                else { sk.setAnimation(0, "animation", false); sk.setCompleteListener(() => { sk.node.active = false }) }
+            }
         } else {
-            let sk = targetItem.getChildByName("buff").getChildByName(fp.effectType).getComponent(sp.Skeleton)
-            sk.node.active = true
-            if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true)
-            else { sk.setAnimation(0, "animation", false); sk.setCompleteListener(() => { sk.node.active = false }) }
+            const skNode = targetItem?.getChildByName("buff")?.getChildByName(fp.effectType)
+            const sk = skNode ? skNode.getComponent(sp.Skeleton) : null
+            if (sk) {
+                sk.node.active = true
+                if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true)
+                else { sk.setAnimation(0, "animation", false); sk.setCompleteListener(() => { sk.node.active = false }) }
+            }
         }
-        AudioMgr.inst.playOneShot("sound/fight/skill/" + fp.effectType);
+        AudioMgr.inst.playOneShot("sound/fight/skill/" + this.effectSoundName(fp.effectType));
         await this.showBuffString(targetItem, false, fp.extraDesc)
     }
 
+    // 场下单位发起的伤害类技能飞行（attack 样式）：时序上必须夹在施法者场下 select 弹动与受击伤害动画之间（先出手→再轨迹→后受击）；
+    //   已被数值流路由接过飞行的不重复；月刃夫人·新月反击等反击类专属动画路径不参与（用户指定月刃不处理）
+    private async playOffFieldAttackFly(fp, skipByFlyRoute: boolean) {
+        if (fp.sourceFieldStatus || skipByFlyRoute) return
+        if (COUNTER_SKILL_NAMES.indexOf(fp.eventType) !== -1) return
+        if (['DAMAGE', 'MISSILE_DAMAGE', 'FIRE_DAMAGE', 'TRUE_DAMAGE'].indexOf(fp.effectType) === -1) return
+        if (fp.aoe == 1 && fp.multiTargetDataMap) {
+            // 群体攻击同时起飞：并行向全部目标飞染色飞行体，不逐条串行（N 个目标会串行等 N×飞行时长）；群体走抛物线弧道
+            await Promise.all(Object.keys(fp.multiTargetDataMap).map(key =>
+                this.playFlyEffect(fp.sourceUnitId, key, 'attack', false, fp.multiTargetDataMap[key].fieldStatus, true)))
+        } else if (fp.targetUnitId) {
+            await this.playFlyEffect(fp.sourceUnitId, fp.targetUnitId, 'attack', false, fp.targetFieldStatus)
+        }
+    }
+
     // --- 场下技能 ---
-    private async handleSkillOffField(fp) {
+    private async handleSkillOffField(fp, flyRouteTaken: boolean = false) {
         let characterItemNode = this.getChracterChangXiaById(fp.sourceUnitId)
+        // 找不到施法者场下头像（日志来源单位不在本场名单）时不做弹动表现，直接走后面的数值/飘字更新，避免取空报错
+        if (!characterItemNode) {
+            await this.playOffFieldAttackFly(fp, flyRouteTaken)
+            if (fp.aoe == '1') await this.handleOffFieldAoe(fp)
+            else await this.handleOffFieldSingle(fp)
+            return
+        }
         let selectSkeleton = characterItemNode.getChildByName("select").getComponent(sp.Skeleton)
         selectSkeleton.node.active = true; selectSkeleton.setAnimation(0, "animation", false)
+        // 场下出手攻击：飞行与 select 弹动起手同时起飞（弹动自己的回落不被阻塞），
+        //   受击伤害动画在 handleOffFieldAoe/Single 前 await 这条 promise 落完，时序即 出手→轨迹→受击
+        const attackFlyPromise: Promise<void> | null = this.playOffFieldAttackFly(fp, flyRouteTaken)
         tween(characterItemNode)
             .by(0.5, { position: new Vec3(0, 20, 0), scale: new Vec3(0.2, 0.2, 0.2) }, { easing: 'elasticOut' })
             .call(async () => {
                 this.playEffectSound(fp.effectType)
                 await this.showString(1, characterItemNode, new math.Color(236, 163, 61, 255), fp.eventType)
                 await new Promise(res => setTimeout(res, 300 / this.timeScale))
+                // 轨迹落完才进入受击表现（用户反馈先轨迹后 select 的时序割裂）
+                if (attackFlyPromise) await attackFlyPromise
                 if (fp.aoe == '1') await this.handleOffFieldAoe(fp)
                 else await this.handleOffFieldSingle(fp)
             })
@@ -2760,39 +3602,46 @@ export class FightMap extends Component {
             // buff/debuff类型在场上角色节点统一用 HP_UP/MAX_HP_DOWN 动画节点
             else if (this.isBuffUpEffect(fp.effectType)) effectTypeName = 'HP_UP'
             else if (this.isDebuffDownEffect(fp.effectType)) effectTypeName = 'MAX_HP_DOWN'
-            let sk = targetChar.getChildByName(effectTypeName).getComponent(sp.Skeleton)
-            sk.node.active = true
-            if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true)
-            else sk.setAnimation(0, "animation", false)
+            // 装备技能可能出现预制里没有的动画节点名，取不到就只飘字/飘数字，不抛异常中断战报
+            const skNode = targetChar.getChildByName(effectTypeName)
+            let sk = skNode ? skNode.getComponent(sp.Skeleton) : null
+            if (sk) {
+                sk.node.active = true
+                if (this.isContinuousEffect(fp.effectType)) sk.setAnimation(0, "animation", true)
+                else sk.setAnimation(0, "animation", false)
+            }
             await new Promise(res => setTimeout(res, 500 / this.timeScale))
             if (!this.isContinuousEffect(fp.effectType) && fp.effectType != 'ATTACK_UP') {
                 const isHeal = fp.effectType == 'HEAL' || fp.effectType == 'HP_UP' || fp.effectType == 'XU_HEAL'
                 this.showDamageOrHealNumber(fp.targetUnitId, targetChar, fp.singleTargetValue, isHeal)
             }
             this.updateHpOnField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
-            if (!this.isContinuousEffect(fp.effectType)) this.actionAwaitQueue.push(this.playAnimToPromise(sk))
+            if (sk && !this.isContinuousEffect(fp.effectType)) this.actionAwaitQueue.push(this.playAnimToPromise(sk))
         }
         // 场下buff动画
         let effectTypeName = fp.effectType
         if (fp.effectType == 'XU_HEAL') effectTypeName = 'HEAL'
         else if (this.isBuffUpEffect(fp.effectType) || fp.effectType == 'CRIT_UP' || fp.effectType == 'CRIT_UP_PRET' || fp.effectType == 'DODGE_UP' || fp.effectType == 'DODGE_UP_PRET') effectTypeName = 'HP_UP'
         else if (this.isDebuffDownEffect(fp.effectType) || fp.effectType == 'CRIT_DOWN_PRET' || fp.effectType == 'DODGE_DOWN_PRET') effectTypeName = 'MAX_HP_DOWN'
-        let eventSk = targetItem.getChildByName("buff").getChildByName(effectTypeName).getComponent(sp.Skeleton)
-        eventSk.node.active = true
-        if (this.effectTypes.indexOf(fp.effectType) !== -1) {
+        const eventNode = targetItem?.getChildByName("buff")?.getChildByName(effectTypeName)
+        let eventSk = eventNode ? eventNode.getComponent(sp.Skeleton) : null
+        if (eventSk) eventSk.node.active = true
+        if (eventSk && this.effectTypes.indexOf(fp.effectType) !== -1) {
             for (const et of this.effectTypes) {
                 if (et != fp.effectType) { const n = targetItem.getChildByName("buff").getChildByName(et); if (n) n.active = false; }
             }
         }
-        if (this.isContinuousEffect(fp.effectType)) eventSk.setAnimation(0, "animation", true);
-        else eventSk.setAnimation(0, "animation", false);
+        if (eventSk) {
+            if (this.isContinuousEffect(fp.effectType)) eventSk.setAnimation(0, "animation", true);
+            else eventSk.setAnimation(0, "animation", false);
+        }
         const isBuff = this.isBuffUpEffect(fp.effectType) || ['HEAL', 'HP_UP', 'SPEED_UP', 'XU_HEAL', 'ATTACK_UP', 'BLOODTHIRST', 'FIRE_BOOST', 'HEAL_BOOST', 'POISON_BOOST', 'MISSILE_BOOST', 'CRIT_UP', 'DODGE_UP'].indexOf(fp.effectType) !== -1
         await this.showBuffString(targetItem, isBuff, fp.extraDesc)
         // 桂影栖身等闪避buff不更新血条
         if (fp.effectType !== 'DODGE_UP' && fp.effectType !== 'DODGE_UP_PRET' && fp.effectType !== 'DODGE_DOWN' && fp.effectType !== 'DODGE_DOWN_PRET') {
             this.updateHpOffField(fp.targetUnitId, fp.targetHpAfter, fp.targetHpBefore)
         }
-        if (!this.isContinuousEffect(fp.effectType)) this.actionAwaitQueue.push(this.playAnimToPromise(eventSk))
+        if (eventSk && !this.isContinuousEffect(fp.effectType)) this.actionAwaitQueue.push(this.playAnimToPromise(eventSk))
     }
 
     // ========== 其他方法 ==========

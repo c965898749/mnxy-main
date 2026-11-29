@@ -218,7 +218,10 @@ export class ArenaApplyCrtl extends Component {
                         this.Item2.active = false
                         this.apply.active = true
                         this.enterAnra.active = false
+                        // 按 goIntoNum 升序取主队，保证 selectArenaCards 顺序 == 界面站位顺序 == 提交给后端的顺序；
+                        // 直接用 characters 原数组顺序会把阵容打乱（该数组并不随站位重排）。filter 返回的是副本，sort 不会动到主队本身
                         const create = config.userData.characters.filter(x => x.goIntoNum != 0)
+                            .sort((a, b) => (a.goIntoNum || 0) - (b.goIntoNum || 0))
                         this.ArenaId = arenaId;
                         this.Item.children.forEach(n => n.children[0].getComponent(Sprite).spriteFrame = null)
                         // 本地渲染出战卡牌，填充数组

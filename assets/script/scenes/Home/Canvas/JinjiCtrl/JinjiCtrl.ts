@@ -181,6 +181,29 @@ export class JinjiCtrl extends Component {
             .getComponent(questionCrtl)
             .read(message)
     }
+
+    // 禁地六大玩法总览（与上方 questry 战斗结算公式表分开）
+    async questioy() {
+        AudioMgr.inst.playOneShot("sound/other/click");
+        var message = `<size=28><color=#FFD700>禁地玩法说明</color></size><br/><br/>`
+        message += `<size=24><color=#FFFFFF>一、热门活动</color><br/>`
+        message += `<color=#E0E0E0>展示当前开启的限时活动与公告：公告类点击直接查看活动内容；玩法类点击跳转到对应活动面板，活动期间参与可拿限定魂魄、材料等奖励，具体以活动页展示为准。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>二、擂台赛</color><br/>`
+        message += `<color=#E0E0E0>每周一赛季，周日22:00结算发奖（兑换码礼包）。分初级/中级/高级三档擂台：初级只能出战3星及以下卡牌，中级4星及以下，高级不限星级；每次对战胜利得积分，按榜单发放青铜矿/玄铁矿/紫金矿等奖励，周日22点后进入结算倒计时。</color><br/>`
+        message += `<color=#E0E0E0>排名奖励（每档另附随机宝石*1，六类经典宝石等概率随机）：第一名=5000灵石+魂力宝珠*5+随机7级宝石；前10（2-10名）=1000灵石+魂力宝珠*1+随机6级宝石；前20（11-20名）=500灵石+随机4级宝石；前100（21-100名）=500灵石。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>三、夺取飞升丹</color><br/>`
+        message += `<color=#E0E0E0>每人每天免费3次，挑战胜利可抢走对方20%飞升丹或素材（最少1颗）；失败无损失；只能匹配战力相近的玩家；可使用免战符获得8小时免战（每天限用1张）。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>四、竞技场</color><br/>`
+        message += `<color=#E0E0E0>系统会列出一批可挑战的道友，点“挑战”每次消耗10点活力，胜利累加胜场并参与全服排名；点“结绊”可向其发起好友邀请；战斗结果会记入战报消息。</color><br/>`
+        message += `<color=#E0E0E0>每周日22:00按竞技场周排名发兑换码礼包（另附随机宝石*1，六类经典宝石等概率随机）：第1名=5000灵石+刷新符*15+随机5级宝石；前10（2-10名）=2000灵石+刷新符*10+随机4级宝石；前20（11-20名）=1000灵石+刷新符*8+随机3级宝石；前100（21-100名）=500灵石+刷新符*5+随机1级宝石。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>五、矿场抢夺</color><br/>`
+        message += `<color=#E0E0E0>灵脉矿场每5分钟自动产出银两，存满即停，收取后入账；点“抢夺”可挑战其他道友矿场，胜利可抢走对方存银的30%（对方存银太少则无法下手）；被抢后可去消息里查看战报，自家矿升级只消耗矿内银两，最高Lv.30。</color><br/><br/>`
+        message += `<size=24><color=#FFFFFF>六、挑战好友</color><br/>`
+        message += `<color=#E0E0E0>在好友列表点击“挑战”即可与好友切磋，战斗为模拟性质、输赢不影响双方金币/胜场等养成数据；完成一次切磋会计入每日“切磋”日常任务；切磋结束会生成【切磋录像】消息可回放，被切磋方也会收到偷袭战报消息。</color>`
+        await this.node.parent.getChildByName("questionCrtl")
+            .getComponent(questionCrtl)
+            .read(message)
+    }
 }
 
 

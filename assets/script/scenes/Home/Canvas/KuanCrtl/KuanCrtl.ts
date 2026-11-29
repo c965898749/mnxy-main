@@ -174,8 +174,26 @@ var message = `<color=#ff3333><b><size=32>灵脉升级与属性数据总表</siz
 <color=#ff9922><size=24>Lv.10　 450,000　4,500,000　4,000,000</size></color>
 <color=#ff9922><size=24>Lv.11　 500,000　5,000,000　4,500,000</size></color>
 <color=#ff9922><size=24>Lv.12　 550,000　5,500,000　5,000,000</size></color>
+<color=#ff9922><size=24>Lv.13　 600,000　6,000,000　5,500,000</size></color>
+<color=#ff9922><size=24>Lv.14　 650,000　6,500,000　6,000,000</size></color>
+<color=#ff9922><size=24>Lv.15　 700,000　7,000,000　6,500,000</size></color>
+<color=#ff9922><size=24>Lv.16　 750,000　7,500,000　7,000,000</size></color>
+<color=#ff9922><size=24>Lv.17　 800,000　8,000,000　7,500,000</size></color>
+<color=#ff9922><size=24>Lv.18　 850,000　8,500,000　8,000,000</size></color>
+<color=#ff9922><size=24>Lv.19　 900,000　9,000,000　8,500,000</size></color>
+<color=#ff9922><size=24>Lv.20　 950,000　9,500,000　9,000,000</size></color>
+<color=#ff9922><size=24>Lv.21　 1,000,000　10,000,000　9,500,000</size></color>
+<color=#ff9922><size=24>Lv.22　 1,050,000　10,500,000　10,000,000</size></color>
+<color=#ff9922><size=24>Lv.23　 1,100,000　11,000,000　10,500,000</size></color>
+<color=#ff9922><size=24>Lv.24　 1,150,000　11,500,000　11,000,000</size></color>
+<color=#ff9922><size=24>Lv.25　 1,200,000　12,000,000　11,500,000</size></color>
+<color=#ff9922><size=24>Lv.26　 1,250,000　12,500,000　12,000,000</size></color>
+<color=#ff9922><size=24>Lv.27　 1,300,000　13,000,000　12,500,000</size></color>
+<color=#ff9922><size=24>Lv.28　 1,350,000　13,500,000　13,000,000</size></color>
+<color=#ff9922><size=24>Lv.29　 1,400,000　14,000,000　13,500,000</size></color>
+<color=#ff3333><size=24>Lv.30　 1,450,000　14,500,000　14,000,000（满级）</size></color>
 
-<color=#aaaaaa><size=18>注：Lv1为初始灵脉，无需升级消耗</size></color>`;
+<color=#aaaaaa><size=18>注：Lv1为初始灵脉，无需升级消耗；升级只消耗矿内银两，产出每5分钟自动入账，存满即停；抢夺可得对方存银的30%。</size></color>`;
         await this.node.parent.getChildByName("questionCrtl")
             .getComponent(questionCrtl)
             .read(message)

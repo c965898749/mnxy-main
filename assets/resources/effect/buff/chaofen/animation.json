@@ -1,0 +1,97 @@
+{
+  "skeleton": {
+    "hash": " ",
+    "spine": "4.2.43",
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0,
+    "images": "./",
+    "audio": ""
+  },
+  "bones": [
+    {
+      "name": "root"
+    }
+  ],
+  "slots": [
+    {
+      "name": "frame",
+      "bone": "root",
+      "attachment": "frame_0"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "frame": {
+          "frame_0": {
+            "x": 0,
+            "y": 0,
+            "width": 65,
+            "height": 100
+          },
+          "frame_1": {
+            "x": 0,
+            "y": 0,
+            "width": 66,
+            "height": 98
+          },
+          "frame_2": {
+            "x": 0,
+            "y": 0,
+            "width": 62,
+            "height": 94
+          },
+          "frame_3": {
+            "x": 0,
+            "y": 0,
+            "width": 61,
+            "height": 92
+          },
+          "frame_4": {
+            "x": 0,
+            "y": 0,
+            "width": 66,
+            "height": 91
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "animation": {
+      "slots": {
+        "frame": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "frame_0"
+            },
+            {
+              "time": 0.1,
+              "name": "frame_1"
+            },
+            {
+              "time": 0.2,
+              "name": "frame_2"
+            },
+            {
+              "time": 0.30000000000000004,
+              "name": "frame_3"
+            },
+            {
+              "time": 0.4,
+              "name": "frame_4"
+            },
+            {
+              "time": 0.5,
+              "name": "frame_0"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

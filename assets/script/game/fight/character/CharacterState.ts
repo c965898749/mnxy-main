@@ -23,6 +23,10 @@ export type CharacterStateCreate = {
     equipment: EquipmentStateCreate[]
     //d队伍第几个
     goIntoNum: number
+    // 所属阵容号 0=未编入
+    formation?: number
+    // 在该阵容内的位置 1-5，0=不在
+    formationNum?: number
 
     stackCount: number
 
@@ -38,6 +42,8 @@ export type CharacterStateCreate = {
     pierce: number
     name: string
     flyup: number
+    // 玩家锁定：0否/1是，锁定后不可出售/强化（对齐装备 isSuo）
+    isSuo?: number
 }
 
 export class CharacterState extends BasicState<CharacterMetaState> {
